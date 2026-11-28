@@ -1,0 +1,18 @@
+Tesla Key Pro 1.0
+
+This is an independent modification of Tesla Key (upstream version 1.0.3,
+commit 8b4e0e9), by alexcz-a11y and the original contributors.
+Original repository: https://github.com/alexcz-a11y/tesla-key-scripting
+
+Special thanks to the original author and all contributors for the BLE
+vehicle-key implementation, widgets, protocol work, and original assets.
+
+Protocol definitions in proto/ originate from Tesla's vehicle-command:
+https://github.com/teslamotors/vehicle-command
+
+The original Apache License, Version 2.0, is retained in LICENSE.
+Original source notices and applicable third-party license terms are retained.
+Modified files include a derivative-work notice. See UPSTREAM-README.md
+for the original documentation and README.md for the current functionality.
+
+This project is not affiliated with, endorsed by, or an official product of Tesla.

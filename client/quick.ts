@@ -1,0 +1,77 @@
+// Modified for Tesla Key Pro 1.0; thanks to alexcz-a11y (https://github.com/alexcz-a11y/tesla-key-scripting). Apache-2.0; see LICENSE and NOTICE.
+// 小组件 / 控制中心的快速指令：不依赖界面状态，自己连接车辆，执行一条 VCSEC 指令后断开
+// 小组件路径可能在主脚本已执行后再直连执行一次，所以每条指令都要能重复执行：
+// 前后备箱的 MOVE 是开 / 关切换，按指令前读到的状态决定发不发（core/widget_cmds 的 closureRequest）
+// 小组件进程加载不了 npm 包（protobufjs、@noble/curves），这里只能用轻量模块：
+// 编解码用 core/pb_lite，会话密钥 K 读主界面缓存在钥匙串里的那份（core/keys_lite 的 cachedSessionKeys），不做 P-256 运算
+import { unhex } from "../core/bytes"
+import { TeslaError } from "../core/errors"
+import { cachedSessionKey, cachedSessionKeys, loadConfig, loadSessions, noCachedKey, saveConfig, SessionCacheData, VehicleConfig } from "../core/keys_lite"
+import { log } from "../core/log"
+import { Domain, RKEAction } from "../core/proto_consts"
+import { SessionKeys } from "../core/session"
+import { BleTransport } from "../core/transport_ble"
+import { Dispatcher } from "./dispatcher"
+import { VcsecClient, VehicleStatus } from "./vcsec"
+import { checkedClosureRequest, COMMAND_ZH, isLockedState, loadSnapshot, nextSelective, saveSnapshot, waitForTarget, WidgetCommand } from "../core/widget_cmds"
+
+export type QuickCommand = WidgetCommand
+
+
+/** onStep：每走一步报告一次，调用方记下来，用来判断被系统中止时停在哪里；transport 供测试注入假车辆 */
+export async function quickCommand(cmd: QuickCommand, onStep?: (s: string) => void, transport?: BleTransport): Promise<void> {
+  const config: VehicleConfig = loadConfig()
+  if (!config.paired) throw new TeslaError("NOT_PAIRED", "还没有完成配对，请先在 Tesla Key 主界面配对", false)
+  // 先确认有缓存的 K，不然连上车也签不了名
+  const keys: SessionKeys | null = cachedSessionKeys()
+  if (!keys) throw noCachedKey()
+  const cached: SessionCacheData | undefined = loadSessions()[String(Domain.VCSEC)]
+  if (!cached || !cachedSessionKey(keys.localPublic, unhex(cached.vehiclePublicKey))) throw noCachedKey()
+
+  const t: BleTransport = transport ?? new BleTransport()
+  let d: Dispatcher | null = null
+  try {
+    onStep?.("扫描并连接车辆")
+    const id: string = await t.connect(config.localName, config.peripheralId)
+    if (id !== config.peripheralId) {
+      // 重新读一次再写，尽量不覆盖主界面同时改过的配置
+      const c: VehicleConfig = loadConfig()
+      c.peripheralId = id
+      saveConfig(c)
+    }
+    d = new Dispatcher(t, config.vin, keys)
+    const v: VcsecClient = new VcsecClient(d)
+    // 先读一次状态：记进日志（看车当时是不是在睡，指令本身会叫醒 VCSEC），切换类指令还要靠它判断要不要发
+    onStep?.("读取指令前状态")
+    let pre: VehicleStatus | null = null
+    try {
+      pre = await v.status()
+      log.info(`指令前状态 sleep=${pre.vehicleSleepStatus ?? 0} lock=${pre.vehicleLockState ?? 0} presence=${pre.userPresence ?? 0}`)
+    } catch (e: any) {
+      log.warn("指令前读取状态失败: " + String(e?.message ?? e))
+    }
+    onStep?.("发送" + COMMAND_ZH[cmd])
+    if (cmd === "unlock" || cmd === "lock") {
+      await v.rke(cmd === "unlock" ? RKEAction.UNLOCK : RKEAction.LOCK)
+    } else {
+      if (!pre && (cmd === "frunk_open" || cmd === "trunk_open")) {
+        throw new TeslaError("NO_STATUS", "读不到车辆状态，没有发送（这条指令是开 / 关切换，不确定状态时不发）", true)
+      }
+      const req: Record<string, number> | null = checkedClosureRequest(cmd, pre)
+      if (req) await v.closure(req)
+      else log.info(`${COMMAND_ZH[cmd]}：已经是目标状态，不发送`)
+    }
+    // 等车辆动完再存快照（读车身状态不需要认证、不唤醒车机）；读不到不影响指令结果
+    onStep?.("等待车辆到位")
+    const w = await waitForTarget(cmd, () => v.status())
+    log.info(`${COMMAND_ZH[cmd]}：${w.reached ? "已到位" : "未确认到位"}，用时 ${w.ms} ms`)
+    if (w.status) {
+      const prev: boolean = loadSnapshot()?.selective === true
+      saveSnapshot({ status: w.status, at: Date.now(), selective: nextSelective(prev, cmd, isLockedState(pre?.vehicleLockState), w.status.vehicleLockState) })
+    }
+  } finally {
+    onStep?.("断开")
+    d?.dispose()
+    await t.disconnect()
+  }
+}
