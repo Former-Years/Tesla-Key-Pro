@@ -4,13 +4,13 @@
   "iconImage": "assets/icon.png",
   "color": "#E31937",
   "version": "1.0.2",
-  "description": "特斯拉离线蓝牙车钥匙与车辆控制工具，支持车况读取、空调、充电、媒体控制、桌面小组件及本机行车统计。无需登录特斯拉账号，目前仅提供 Model Y 车型线框图片，其他车型的控车兼容性未经验证。非官方应用。",
+  "description": "特斯拉离线蓝牙车钥匙，无需登录账号。\n支持车控、小组件及行车统计。\n目前仅提供 Model Y 线框图片。",
   "localizedNames": {
     "zh": "Tesla 钥匙 Pro"
   },
   "localizedDescriptions": {
-    "zh": "特斯拉离线蓝牙车钥匙与车辆控制工具，支持车况读取、空调、充电、媒体控制、桌面小组件及本机行车统计。无需登录特斯拉账号，目前仅提供 Model Y 车型线框图片，其他车型的控车兼容性未经验证。非官方应用。",
-    "en": "Unofficial Tesla Bluetooth vehicle key and control tool with vehicle status, climate, charging, media controls, widgets and local driving statistics. No Tesla account login required. Model Y wireframe artwork only; compatibility with other models is unverified."
+    "zh": "特斯拉离线蓝牙车钥匙，无需登录账号。\n支持车控、小组件及行车统计。\n目前仅提供 Model Y 线框图片。",
+    "en": "Offline Tesla BLE key, no login.\nVehicle controls, widgets and trip stats.\nModel Y artwork only."
   },
   "author": {
     "name": "xinian",
