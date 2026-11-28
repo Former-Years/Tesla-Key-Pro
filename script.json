@@ -3,7 +3,7 @@
   "icon": "car.fill",
   "iconImage": "assets/icon.png",
   "color": "#E31937",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Offline BLE vehicle key, native vehicle dashboard and local observations.",
   "localizedNames": {
     "zh": "Tesla 钥匙 Pro"

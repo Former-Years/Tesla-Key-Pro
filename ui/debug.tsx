@@ -8,8 +8,8 @@ import { ClosureMove, Domain } from "../core/proto"
 import { describeKey, describeStatus, DOORS, DoorKey } from "../client/vehicle"
 import { client, getState, onPush, reloadKeyInfo, subscribe } from "./store"
 import { pairKey } from "../client/pairing"
-import { runM1 } from "../tests/m1"
-import { runWidgetCmds } from "../tests/widget_cmds"
+import { runM1 } from "../core/diagnostic_m1"
+import { runWidgetCmds } from "../core/diagnostic_widget_cmds"
 import { clearRuns, formatRuns, loadRuns } from "../core/widget_runs"
 
 const MAX_LINES: number = 400

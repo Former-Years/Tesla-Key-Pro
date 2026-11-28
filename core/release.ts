@@ -6,8 +6,8 @@
  * Licensed under Apache-2.0; see LICENSE and NOTICE.
  * This is an independent, unofficial modification.
  */
-export const RELEASE_VERSION = "1.0.0"
-export const DISPLAY_VERSION = "1.0"
+export const RELEASE_VERSION = "1.0.1"
+export const DISPLAY_VERSION = "1.0.1"
 export const UPSTREAM_URL = "https://github.com/alexcz-a11y/tesla-key-scripting"
 export const PROTOCOL_URL = "https://github.com/teslamotors/vehicle-command"
 
