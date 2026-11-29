@@ -32,10 +32,10 @@
 <div align="center">
 <img src="https://github.com/alexcz-a11y/tesla-key-scripting/raw/readme-assets/widgets-small.png" alt="原版小号小组件" width="100%">
 <br><br>
-<img src="readme-assets/app-ui.png" alt="Tesla Key Pro 新版五屏界面：车辆首页、功能与媒体、车辆数据、钥匙设置、后台蓝牙与前台试验（个人信息已遮盖）" width="100%">
+<img src="readme-assets/app-ui.png" alt="Tesla Key Pro 的车辆首页、功能列表、车辆数据和设置界面" width="100%">
 </div>
 
-小组件展示图沿用 [alexcz-a11y / Tesla Key](https://github.com/alexcz-a11y/tesla-key-scripting) 原图；新版 App 横向展示图由五张界面截图套入用户提供的手机样机后合成，VIN 与本机钥匙标识已遮盖，其余界面信息保留。
+界面采用 iOS 原生风格，首页用卡片展示车况和常用车控，车辆功能、详细数据和钥匙设置按分组排列。
 
 目前仅提供 **Model Y 线框素材**，不提供车型外观切换。其他车型的实际蓝牙控制兼容性未验证；可读取字段及可执行指令取决于车型、固件与 Scripting 版本。
 
@@ -84,7 +84,7 @@
 
 公开发布包不包含用户车辆 VIN、真实钥匙、会话密钥、账号令牌、蓝牙缓存、行车记录或本机日志；安装者自行配置。车辆资料与历史记录保存在 Scripting 本机存储，私钥保存在系统钥匙串。本脚本不接入 Tesla 云账号，不依赖自建服务器。
 
-新版展示截图仅遮盖 VIN 与本机钥匙标识，保留其余界面读数与状态。请勿公开包含个人车辆信息或凭据的截图、调试日志和本机存储。
+请勿公开包含个人车辆信息或凭据的截图、调试日志和本机存储。
 
 ## 更新记录
 
@@ -97,4 +97,4 @@
 
 特别感谢 [alexcz-a11y / Tesla Key](https://github.com/alexcz-a11y/tesla-key-scripting) 及所有贡献者。本项目基于原项目修改，保留上游蓝牙钥匙实现、小组件与原始素材的署名；`proto/` 下的协议定义来自 [Tesla vehicle-command](https://github.com/teslamotors/vehicle-command)。
 
-保留原项目 [Apache License 2.0](LICENSE)、[NOTICE](NOTICE) 和源文件署名。原版文档见 [UPSTREAM-README.md](UPSTREAM-README.md)。
+保留原项目 [Apache License 2.0](LICENSE)、[NOTICE](NOTICE) 和源文件署名。
