@@ -8,7 +8,7 @@
 
 运行在 iOS 的 Scripting App 里 · 基于 Tesla vehicle-command 蓝牙协议 · 无需登录 Tesla 账号或部署服务器
 
-![version](https://img.shields.io/badge/version-1.0.3-111111?style=flat-square)
+![version](https://img.shields.io/badge/version-1.1.0-111111?style=flat-square)
 ![Scripting](https://img.shields.io/badge/Scripting-script-E31937?style=flat-square)
 ![license](https://img.shields.io/badge/license-Apache--2.0-1C3FBF?style=flat-square)
 
@@ -91,7 +91,7 @@
 
 ## 更新记录
 
-- **1.0.3**：首页新增车辆位置地图，支持蓝牙读取并保存最近一次位置，可通过高德地图、Apple 地图或百度地图步行导航。
+- **1.1.0**：首页新增车辆位置地图，支持蓝牙读取并保存最近一次位置，可通过高德地图、Apple 地图或百度地图步行导航。
 - **1.0.2**：完善脚本中英文描述，注明目前仅提供 Model Y 线框图片。
 - **1.0.1**：修复远程安装后缺少调试自检模块导致脚本无法启动的问题；正式运行代码不再依赖 tests 目录。自检使用源项目公开协议测试向量，不包含真实车辆凭据。
 
