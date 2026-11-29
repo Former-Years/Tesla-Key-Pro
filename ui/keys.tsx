@@ -159,7 +159,7 @@ export function KeysPage(p: { onBack: () => void; onDebug: () => void }): Virtua
       <Metric title="离开信号阈值" value={fmt(s.config.leaveRssi," dBm")} symbol="antenna.radiowaves.left.and.right"/>
     </Section>
     <Section header={<Text>小组件与快捷操作</Text>}>
-      <LinkRow title="小组件使用说明" detail="线框控车、车辆仪表盘" symbol="square.grid.2x2" action={()=>Dialog.alert({title:"小组件参数",message:"小号：lock、door_fl、door_fr、door_rl、door_rr、frunk、trunk、charge。\n中/大号：留空即可使用线框控车布局。\n旧 classic 参数仍然兼容。\ndashboard：车辆数据。\n控制中心：固定上锁。小组件仅显示本机缓存，不主动唤醒车辆。"})}/>
+      <LinkRow title="小组件使用说明" detail="线框控车、四门控制、车辆仪表盘" symbol="square.grid.2x2" action={()=>Dialog.alert({title:"小组件参数",message:"小号：lock、door_fl、door_fr、door_rl、door_rr、frunk、trunk、charge。\n中号：填 door 可分别弹开四扇车门。\n中/大号：留空即可使用线框控车布局，也兼容 classic。\ndashboard：车辆数据。\n控制中心：固定上锁。小组件仅显示本机缓存，不主动唤醒车辆。"})}/>
       <LinkRow title="刷新小组件显示" detail="只刷新本机缓存" symbol="arrow.clockwise" action={()=>Widget.reloadAll()}/>
     </Section>
     <Section header={<Text>诊断与关于</Text>}>

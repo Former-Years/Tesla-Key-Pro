@@ -8,7 +8,7 @@
 
 运行在 iOS 的 Scripting App 里 · 基于 Tesla vehicle-command 蓝牙协议 · 无需登录 Tesla 账号或部署服务器
 
-![version](https://img.shields.io/badge/version-1.1.0-111111?style=flat-square)
+![version](https://img.shields.io/badge/version-1.2.0-111111?style=flat-square)
 ![Scripting](https://img.shields.io/badge/Scripting-script-E31937?style=flat-square)
 ![license](https://img.shields.io/badge/license-Apache--2.0-1C3FBF?style=flat-square)
 
@@ -69,6 +69,7 @@
 | --- | --- |
 | 小号：车锁、四门、前备箱、后备箱、充电口 | `lock`（默认）、`door_fl`、`door_fr`、`door_rl`、`door_rr`、`frunk`、`trunk`、`charge` |
 | 中号、大号：原版线框控车布局 | 留空；兼容 `classic` |
+| 中号：四门控制 | `door`，分别弹开左前门、右前门、左后门、右后门 |
 | 车辆仪表盘 | `dashboard` |
 | 控制中心 | 添加脚本提供的固定上锁按钮 |
 
@@ -91,6 +92,7 @@
 
 ## 更新记录
 
+- **1.2.0**：中号小组件新增 `door` 参数，分别显示四扇车门的状态和弹开按钮。参数留空使用原布局。
 - **1.1.0**：首页新增车辆位置地图，支持蓝牙读取并保存最近一次位置，可通过高德地图、Apple 地图或百度地图步行导航。
 - **1.0.2**：完善脚本中英文描述，注明目前仅提供 Model Y 线框图片。
 - **1.0.1**：修复远程安装后缺少调试自检模块导致脚本无法启动的问题；正式运行代码不再依赖 tests 目录。自检使用源项目公开协议测试向量，不包含真实车辆凭据。

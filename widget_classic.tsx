@@ -1,6 +1,6 @@
 // Modified for Tesla Key Pro 1.0; thanks to alexcz-a11y (https://github.com/alexcz-a11y/tesla-key-scripting). Apache-2.0; see LICENSE and NOTICE.
 // Tesla Key 主屏幕小组件（按 Design 画布原型 Version 40 实现）：
-//   大号 = 整车；中号 = 车锁 / 前备箱 / 后备箱 / 充电口；小号 = 一个部位，用小组件设置里的「参数」选：
+//   大号 = 整车；中号默认 = 车锁 / 前备箱 / 后备箱 / 充电口，参数 door = 四门；小号 = 一个部位：
 //   lock（默认）、door_fl、door_fr、door_rl、door_rr、trunk、charge
 // 只读 Storage 快照显示状态，不连车、不唤醒；按钮走 CommandIntent（app_intents.tsx：先交给主脚本，不行再直连）。
 // 原型按 430pt 宽 iPhone 画（小号 170、中号 / 大号 364 宽）。按 HIG：边距固定（文字 16pt、按钮组 11pt，按钮间距 8pt），
@@ -60,6 +60,7 @@ const NAME: Record<Part, string> = {
 const CLOSURE: Partial<Record<Part, string>> = { ...WIDGET_DOORS, frunk: "frontTrunk", trunk: "rearTrunk", charge: "chargePort" }
 /** 中号和大号底部那一排 */
 const ROW_PARTS: Part[] = ["lock", "frunk", "trunk", "charge"]
+const MEDIUM_DOORS: DoorCommand[] = ["door_fl", "door_fr", "door_rl", "door_rr"]
 const SMALL_PARTS: Part[] = ["lock", "door_fl", "door_fr", "door_rl", "door_rr", "trunk", "charge"]
 
 interface PartState {
@@ -177,11 +178,13 @@ function Tile({ p, slot, look, showState }: { p: PartState; slot: "medium" | "la
   const pad = slot === "medium" ? { top: 10, leading: 4, trailing: 4, bottom: 12 } : { top: 7, leading: 4, trailing: 4, bottom: 6 }
   const active: boolean = p.open
   const flip: boolean = active && !look.plainBg
+  // 四门沿用小号控件的开合线框图，其他部件使用各自尺寸的素材。
+  const imageSlot = p.part.startsWith("door_") ? "small" : slot
   return <Tap p={p}>
     <ZStack modifiers={modifiers().frame({ maxWidth: "infinity", maxHeight: "infinity" })}>
       <TileBackground slot={slot} active={active} plain={look.plainBg} />
       <VStack spacing={slot === "medium" ? 6 : 4} modifiers={modifiers().padding(pad).frame({ maxWidth: "infinity", maxHeight: "infinity" })}>
-        {partImage(slot, p.part, p.open, look.accented ? "accented" : flip ? "swap" : "normal")}
+        {partImage(imageSlot, p.part, p.open, look.accented ? "accented" : flip ? "swap" : "normal")}
         <VStack spacing={1}>
           <Text font="footnote" fontWeight="semibold" foregroundStyle={flip ? ACTIVE_TEXT : TEXT} lineLimit={1} minScaleFactor={FOOTNOTE_MIN}>{NAME[p.part]}</Text>
           {showState
@@ -195,8 +198,9 @@ function Tile({ p, slot, look, showState }: { p: PartState; slot: "medium" | "la
 
 // 按钮组：离边 11pt、间距 8pt（HIG 给按钮 / 背景形状分组用的紧凑边距）
 function Medium({ snap, look }: { snap: Snap | null; look: Look }): VirtualNode {
+  const parts = String(Widget.parameter ?? "").trim().toLowerCase() === "door" ? MEDIUM_DOORS : ROW_PARTS
   return <HStack spacing={8} modifiers={modifiers().padding(11).frame({ maxWidth: "infinity", maxHeight: "infinity" })}>
-    {ROW_PARTS.map((part: Part) => <Tile p={partState(part, snap)} slot="medium" look={look} showState />)}
+    {parts.map(part => <Tile key={part} p={partState(part, snap)} slot="medium" look={look} showState />)}
   </HStack>
 }
 
