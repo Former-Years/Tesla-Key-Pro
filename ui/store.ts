@@ -12,6 +12,7 @@ import { VehicleStatus } from "../client/vcsec"
 import { Act, CATEGORIES, Category, HeaterLevel, isValidPin, Seat } from "../client/infotainment"
 import { Msg } from "../client/dispatcher"
 import { record } from "./history_store"
+import { readVehiclePositionFix, type PositionFix } from "../core/parking_position"
 import { executeSteps, findScene, parkingReport, SceneStep } from "../core/scenes"
 import { hasBodyStatus, bodyClosure, resolvedClosure, closureOpen, checkedClosureRequest, COMMAND_ZH, isDoorCommand, isLockedState, isWidgetCommand, loadSnapshot as loadBodySnapshot, nextSelective, saveSnapshot, waitForTarget, WIDGET_DOORS, WidgetCommand } from "../core/widget_cmds"
 
@@ -363,6 +364,32 @@ async function settleAndReload(cmd: WidgetCommand): Promise<void> {
 }
 
 // ---- 车机（Infotainment） ----
+
+/** 首页手动读取。复用车机请求互斥，位置不进入通用状态缓存或行车统计。 */
+export async function readVehiclePosition(expectedVin: string): Promise<PositionFix> {
+  if (!expectedVin || state.config.vin !== expectedVin || !state.hasKey || !state.config.paired) {
+    throw new Error("请先完成当前车辆的蓝牙钥匙配对。")
+  }
+  if (state.busy || state.carLoading) throw new Error("车辆正在处理其他请求，请稍后重试。")
+  set({ busy: "vehiclePosition" })
+  try {
+    await ensureConnected()
+    if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
+    if (!state.live || state.status?.vehicleSleepStatus !== SleepStatus.AWAKE) {
+      applyStatus(await client.status())
+    }
+    if (state.live && state.status?.vehicleSleepStatus === SleepStatus.ASLEEP) {
+      throw new Error("车辆正在休眠，请在车辆唤醒后重试。")
+    }
+    const location = await client.locationState()
+    if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
+    const fix = readVehiclePositionFix(location, Date.now())
+    if (!fix) throw new Error("车辆未返回有效的 GPS 坐标。")
+    return fix
+  } finally {
+    set({ busy: null })
+  }
+}
 
 const ALL_CATS: Category[] = Object.keys(CATEGORIES) as Category[]
 let refreshing: Promise<void> | null = null

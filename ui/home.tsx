@@ -8,6 +8,7 @@ import { bodyLock, isLockedState } from "../core/widget_cmds"
 import type { ControlGroup } from "./controls"
 import { MediaPanel } from "./media_panel"
 import { CarOverview } from "./car_overview"
+import { ParkingPositionCard } from "./parking_position_card"
 import { Metric, LinkRow, fmt } from "./native"
 
 const CHARGE:Record<string,string>={Unknown:"未知",Disconnected:"未插枪",NoPower:"桩无电",Starting:"正在开始",Charging:"充电中",Complete:"已充满",Stopped:"已停止",Calibrating:"校准中"}
@@ -87,6 +88,7 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
    <Section>
      <CarOverview summary={summary} updated={updated} parts={parts} live={s.live&&connected} busy={busy} enabled={ready} locked={lock==null?undefined:locked} onPart={onPart} onLock={()=>explicit(locked?"解锁":"上锁",locked?actions.unlock:actions.lock)}/>
    </Section>
+   <ParkingPositionCard vin={s.config.vin} vehicleReady={ready} vehicleBusy={busy} />
    <Section header={<Text>车辆功能</Text>}>
      <LinkRow title="车身与连接" detail="前后备箱、充电口、寻车" symbol="car.fill" action={()=>p.onGroup("body")}/>
      <LinkRow title="空调与座椅" symbol="fan" action={()=>p.onGroup("climate")}/>

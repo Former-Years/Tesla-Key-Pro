@@ -122,6 +122,14 @@ export class InfotainmentClient {
     return data
   }
 
+  /** 精确位置仅在用户主动请求时读取。 */
+  async locationState(): Promise<Msg> {
+    const response = await this.send({ getVehicleData: { getLocationState: {} } }, "读取车辆位置", 5000, true)
+    const location = response.vehicleData?.location_state
+    if (!location) throw Errors.badResponse("车辆未返回位置")
+    return location
+  }
+
   /** 无副作用的认证探测：钥匙被车机认可、车机在线 */
   async ping(timeoutMs: number = CS_TIMEOUT_MS): Promise<void> {
     await this.send({ ping: { ping_id: 1 } }, "Ping", timeoutMs, true)
@@ -211,7 +219,11 @@ function parseResponse(m: Msg): Msg {
     // 回包无法解析时指令可能已执行（Go：PossibleSuccess: true）
     throw Errors.badResponse("CarServer.Response 无法解析")
   }
-  log.rx("CarServer " + debugJSON(Types.CarServerResponse, body).slice(0, 600))
+  if (r.vehicleData?.location_state) {
+    log.rx("CarServer 已收到车辆位置回包")
+  } else {
+    log.rx("CarServer " + debugJSON(Types.CarServerResponse, body).slice(0, 600))
+  }
   if ((r.actionStatus?.result ?? 0) === OPERATION_STATUS_ERROR) throw carError(r.actionStatus?.result_reason?.plain_text ?? "")
   return r
 }

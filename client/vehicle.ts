@@ -268,6 +268,11 @@ export class VehicleClient {
     return this.cs.state(cat, cat === "tire" ? TIRE_TIMEOUT_MS : CS_TIMEOUT_MS)
   }
 
+  async locationState(): Promise<Msg> {
+    await this.ensureInfotainment(false)
+    return this.cs.locationState()
+  }
+
   async disconnect(): Promise<void> {
     await this.transport.disconnect()
   }
