@@ -2,6 +2,7 @@ import { initialProximity, observeProximity, safeProximityCommand, type Motion }
 // Modified for Tesla Key Pro 1.0; thanks to alexcz-a11y (https://github.com/alexcz-a11y/tesla-key-scripting). Apache-2.0; see LICENSE and NOTICE.
 // 界面状态：单例车辆客户端 + 连接 / 状态推送 / RSSI / 进行中的指令，各页面通过 useApp() 订阅
 import { useEffect, useState, Widget } from "scripting"
+import { sleep } from "../core/bytes"
 import { describeError, TeslaError } from "../core/errors"
 import { getPublicKeyId, hasPrivateKey, loadConfig, saveConfig, VehicleConfig } from "../core/keystore"
 import { log } from "../core/log"
@@ -12,7 +13,7 @@ import { VehicleStatus } from "../client/vcsec"
 import { Act, CATEGORIES, Category, HeaterLevel, isValidPin, Seat } from "../client/infotainment"
 import { Msg } from "../client/dispatcher"
 import { record } from "./history_store"
-import { readVehiclePositionFix, type PositionFix } from "../core/parking_position"
+import { isRecentVehicleFix, readVehiclePositionFix, type PositionFix } from "../core/parking_position"
 import { executeSteps, findScene, parkingReport, SceneStep } from "../core/scenes"
 import { hasBodyStatus, bodyClosure, resolvedClosure, closureOpen, checkedClosureRequest, COMMAND_ZH, isDoorCommand, isLockedState, isWidgetCommand, loadSnapshot as loadBodySnapshot, nextSelective, saveSnapshot, waitForTarget, WIDGET_DOORS, WidgetCommand } from "../core/widget_cmds"
 
@@ -383,7 +384,16 @@ export async function readVehiclePosition(expectedVin: string): Promise<Position
     }
     const location = await client.locationState()
     if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
-    const fix = readVehiclePositionFix(location, Date.now())
+    let fix = readVehiclePositionFix(location, Date.now())
+    if (!fix || !isRecentVehicleFix(fix, Date.now())) {
+      // 手动刷新时给车机一次更新旧定位的机会。第二次失败仍可使用第一份有效回包。
+      await sleep(1000)
+      if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
+      const retry = await client.locationState().catch(() => null)
+      if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
+      const newerFix = retry && readVehiclePositionFix(retry, Date.now())
+      if (newerFix && (!fix || (newerFix.capturedAt ?? 0) > (fix.capturedAt ?? 0))) fix = newerFix
+    }
     if (!fix) throw new Error("车辆未返回有效的 GPS 坐标。")
     return fix
   } finally {
