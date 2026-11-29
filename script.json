@@ -3,14 +3,14 @@
   "icon": "car.fill",
   "iconImage": "assets/icon.png",
   "color": "#E31937",
-  "version": "1.0.2",
-  "description": "特斯拉离线蓝牙车钥匙，无需登录账号。\n支持车控、小组件及行车统计。\n目前仅提供 Model Y 线框图片。",
+  "version": "1.0.3",
+  "description": "特斯拉离线蓝牙车钥匙，无需登录账号。\n支持车控、车辆位置、小组件及行车统计。\n目前仅提供 Model Y 线框图片。",
   "localizedNames": {
     "zh": "Tesla 钥匙 Pro"
   },
   "localizedDescriptions": {
-    "zh": "特斯拉离线蓝牙车钥匙，无需登录账号。\n支持车控、小组件及行车统计。\n目前仅提供 Model Y 线框图片。",
-    "en": "Offline Tesla BLE key, no login.\nVehicle controls, widgets and trip stats.\nModel Y artwork only."
+    "zh": "特斯拉离线蓝牙车钥匙，无需登录账号。\n支持车控、车辆位置、小组件及行车统计。\n目前仅提供 Model Y 线框图片。",
+    "en": "Offline Tesla BLE key, no login.\nVehicle controls, location, widgets and trip stats.\nModel Y artwork only."
   },
   "author": {
     "name": "xinian",
