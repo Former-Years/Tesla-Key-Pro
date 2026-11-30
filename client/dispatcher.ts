@@ -8,7 +8,9 @@ import { log } from "../core/log"
 import { decode, encode, Types } from "../core/pb_lite"
 import { Domain, DomainId, FLAG_ENCRYPT_RESPONSE } from "../core/proto_consts"
 import { Session, SessionInfoObj, SessionKeys, SlidingWindow } from "../core/session"
-import { BleTransport } from "../core/transport_ble"
+import type { BleTransport } from "../core/transport_ble"
+
+export type MessageTransport = Pick<BleTransport, "isConnected" | "onMessage" | "onDisconnect" | "onFrameLoss" | "send">
 
 const ADDRESS_LEN: number = 16
 const UUID_LEN: number = 16
@@ -127,7 +129,7 @@ export function shouldRetry(e: unknown): boolean {
 }
 
 export class Dispatcher {
-  readonly transport: BleTransport
+  readonly transport: MessageTransport
   readonly vin: string
   private readonly keys: SessionKeys | null
   /** Infotainment 用固定 routing address；VCSEC 每个请求换新地址 */
@@ -154,7 +156,7 @@ export class Dispatcher {
     }
   }
 
-  constructor(transport: BleTransport, vin: string, keys: SessionKeys | null) {
+  constructor(transport: MessageTransport, vin: string, keys: SessionKeys | null) {
     this.transport = transport
     this.vin = vin
     this.keys = keys

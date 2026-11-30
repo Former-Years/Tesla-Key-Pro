@@ -12,7 +12,7 @@ import { ParkingPositionCard } from "./parking_position_card"
 import { Metric, LinkRow, fmt } from "./native"
 
 const CHARGE:Record<string,string>={Unknown:"未知",Disconnected:"未插枪",NoPower:"桩无电",Starting:"正在开始",Charging:"充电中",Complete:"已充满",Stopped:"已停止",Calibrating:"校准中"}
-export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlGroup)=>void;isActive:()=>boolean;navigationDestination:VirtualNode}):VirtualNode {
+export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlGroup)=>void;foreground:boolean;isActive:()=>boolean;navigationDestination:VirtualNode}):VirtualNode {
  const s=useApp(), dismiss=Navigation.useDismiss()
  const ready=s.hasKey&&s.config.paired, busy=!!s.busy||s.carLoading
  const connected=s.conn==="connected", awake=s.status?.vehicleSleepStatus===SleepStatus.AWAKE
@@ -35,12 +35,12 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
  }
  const connection=connected?"蓝牙已连接":s.conn==="scanning"?"正在寻找车辆":s.conn==="connecting"?"正在连接":"蓝牙未连接"
  useEffect(()=>{
-   if(!ready||!connected||!awake)return
+   if(!ready||!connected||!p.foreground)return
    let active=true
    const read=async()=>{
      const x=getState()
-     if(!active||!p.isActive()||x.busy||x.carLoading||x.conn!=="connected"||x.status?.vehicleSleepStatus!==SleepStatus.AWAKE)return
-     if(!x.statusAt||Date.now()-x.statusAt>45000)await refreshBody(true)
+     if(!active||!p.isActive()||x.busy||x.carLoading||x.conn!=="connected")return
+     if(!x.live||!x.statusAt||Date.now()-x.statusAt>45000)await refreshBody(true)
      const y=getState()
      if(!active||!p.isActive()||!y.live||y.busy||y.status?.vehicleSleepStatus!==SleepStatus.AWAKE)return
      const cats=(["charge","closures","climate","media","mediaDetail","drive","update","tire"] as const).filter(c=>(!y.carTimes[c]||Date.now()-y.carTimes[c]!>60000)&&!(["tire","mediaDetail"].includes(c)&&y.carMissing[c]))
@@ -49,7 +49,7 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
    const first=setTimeout(read,700)
    const timer=setInterval(read,15000)
    return ()=>{active=false;clearTimeout(first);clearInterval(timer)}
- },[ready,connected,awake])
+ },[ready,connected,p.foreground])
  const manual=async()=>{
    if(!ready)return p.onKeys()
    if(!awake&&!(await Dialog.confirm({title:"读取车辆数据",message:"车辆可能在休眠，继续会尝试唤醒车辆。",confirmLabel:"读取"})))return
@@ -81,14 +81,21 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
        <HStack alignment="firstTextBaseline"><Text font="largeTitle" fontWeight="semibold" foregroundStyle="label">{fmt(battery,"%")}</Text><Spacer/><VStack alignment="trailing" spacing={3}><Text font="title2" fontWeight="semibold">{fmt(range," km")}</Text><Text font="caption" foregroundStyle="secondaryLabel">表显续航</Text></VStack></HStack>
        {battery!=null?<ProgressView value={battery} total={100} progressViewStyle="linear" tint="#30B96A"/>:<Text font="caption" foregroundStyle="secondaryLabel">尚未读取电量</Text>}
        <HStack><Image systemName={locked?"lock.fill":lock!=null?"lock.open":"lock"} foregroundStyle="secondaryLabel"/><Text font="subheadline">{lockText}{partial?" · 部分解锁":""}{!s.live&&status?" · 缓存":""}</Text><Spacer/><Text font="caption" foregroundStyle="secondaryLabel">{state?CHARGE[state]??state:"充电未知"}</Text></HStack>
-       <Text font="caption" foregroundStyle="secondaryLabel">{source("charge")}</Text>
-       <Text font="caption" foregroundStyle="secondaryLabel">信号 {fmt(s.rssi," dBm")} · {status?.userPresence===UserPresence.PRESENT?"车内有人":status?.userPresence===UserPresence.NOT_PRESENT?"车内无人":"人员状态未报告"}</Text>
+       <HStack alignment="firstTextBaseline" spacing={8}>
+         <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.8}>{source("charge")}</Text>
+         <Spacer minLength={0}/>
+         <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.8}
+           multilineTextAlignment="trailing">
+           信号 {fmt(s.rssi," dBm")} · {status?.userPresence===UserPresence.PRESENT?"车内有人":status?.userPresence===UserPresence.NOT_PRESENT?"车内无人":"人员状态未报告"}
+         </Text>
+       </HStack>
      </VStack>
    </Section>
    <Section>
      <CarOverview summary={summary} updated={updated} parts={parts} live={s.live&&connected} busy={busy} enabled={ready} locked={lock==null?undefined:locked} onPart={onPart} onLock={()=>explicit(locked?"解锁":"上锁",locked?actions.unlock:actions.lock)}/>
    </Section>
-   <ParkingPositionCard vin={s.config.vin} vehicleReady={ready} vehicleBusy={busy} />
+   <ParkingPositionCard vin={s.config.vin} vehicleReady={ready} vehicleBusy={busy}
+     automaticReady={p.foreground && ready && connected && s.live && awake} foreground={p.foreground} isActive={p.isActive} />
    <Section header={<Text>车辆功能</Text>}>
      <LinkRow title="车身与连接" detail="前后备箱、充电口、寻车" symbol="car.fill" action={()=>p.onGroup("body")}/>
      <LinkRow title="空调与座椅" symbol="fan" action={()=>p.onGroup("climate")}/>

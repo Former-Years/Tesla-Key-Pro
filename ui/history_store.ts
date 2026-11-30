@@ -1,25 +1,76 @@
-import { appendSample, emptyHistory, pruneHistory, clearAllHistory, dailyRecords, mergeDaily, type Sample, type HistoryData } from "../core/history"
-const KEY="tesla_key.history.samples.v1"
-// Existing arrays migrate in-place on the next successful atomic write; no separate destructive migration.
-let current:HistoryData|undefined
-const listeners=new Set<()=>void>()
-export function history():HistoryData{
- if(current)return current
- try{const a=Storage.get<Sample[]|HistoryData>(KEY);current=Array.isArray(a)?{samples:a,daily:[]}:a&&Array.isArray(a.samples)&&Array.isArray(a.daily)?a:emptyHistory()}catch{current=emptyHistory()}
- return current
+import { appendSample, emptyHistory, pruneHistory, dailyRecords, mergeDaily, type Sample, type HistoryData } from "../core/history"
+import { backgroundSamples, clearBackgroundSamples } from "../core/vehicle_samples"
+
+const KEY = "tesla_key.history.samples.v1"
+type StoredHistory = HistoryData & { backgroundThrough?: Record<string, number>; clearedAt?: number }
+let current: StoredHistory | undefined
+const listeners = new Set<() => void>()
+
+function append(data: StoredHistory, sample: Sample): StoredHistory {
+  const full = appendSample(data.samples, sample, Infinity)
+  if (full === data.samples) return data
+  const excess = full.length - 6000
+  return excess > 0
+    ? { ...data, samples: full.slice(excess), daily: mergeDaily([...data.daily, ...dailyRecords(full.slice(0, excess))]) }
+    : { ...data, samples: full }
 }
-function save(next:HistoryData){Storage.set(KEY,next);current=next;for(const l of [...listeners])l()}
-export function subscribeHistory(l:()=>void){listeners.add(l);return()=>{listeners.delete(l)}}
-export function record(s:Sample):void{
- try{
-  const old=history()
-  // Archive overflow before appendSample's cap could discard the oldest observation.
-  const raw=old.samples
-  const full=appendSample(raw,s,Infinity)
-  if(full===raw)return
-  const excess=Math.max(0,full.length-6000)
-  save({samples:excess?full.slice(excess):full,daily:excess?mergeDaily([...old.daily,...dailyRecords(full.slice(0,excess))]):old.daily})
- }catch{/* observation failure must not interfere with vehicle control */}
+
+export function history(): StoredHistory {
+  if (!current) {
+    try {
+      const saved = Storage.get<Sample[] | StoredHistory>(KEY)
+      current = Array.isArray(saved) ? { samples: saved, daily: [] }
+        : saved && Array.isArray(saved.samples) && Array.isArray(saved.daily) ? saved : emptyHistory()
+    } catch {
+      current = emptyHistory()
+    }
+  }
+  let next = current
+  const through = { ...current.backgroundThrough }
+  let received = false
+  for (const sample of backgroundSamples()) {
+    const key = sample.vin + ":" + sample.kind
+    if (sample.at <= Math.max(through[key] ?? 0, current.clearedAt ?? 0)) continue
+    next = append(next, sample)
+    through[key] = sample.at
+    received = true
+  }
+  // Save observations and their cursors together so an interrupted import can be retried.
+  if (received) {
+    next = { ...next, backgroundThrough: through }
+    try { if (Storage.set(KEY, next)) current = next } catch (_) {}
+  }
+  return current
 }
-export function clearOldSamples(vin:string,now=Date.now()){const old=history(),next=pruneHistory(old,vin,now-7*86400000);if(next!==old)save(next)}
-export function clearHistory(){save(clearAllHistory())}
+
+function save(next: StoredHistory): void {
+  if (!Storage.set(KEY, next)) throw Error("无法保存行车统计")
+  current = next
+  for (const listener of [...listeners]) listener()
+}
+
+export function subscribeHistory(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export function record(sample: Sample): void {
+  try {
+    const old = history()
+    const next = append(old, sample)
+    if (next !== old) save(next)
+  } catch {
+    // A history write failure must not interrupt vehicle controls.
+  }
+}
+
+export function clearOldSamples(vin: string, cutoff: number): void {
+  const old = history()
+  const next = pruneHistory(old, vin, cutoff)
+  if (next !== old) save({ ...old, ...next })
+}
+
+export function clearHistory(): void {
+  save({ ...emptyHistory(), clearedAt: Date.now() })
+  clearBackgroundSamples()
+}

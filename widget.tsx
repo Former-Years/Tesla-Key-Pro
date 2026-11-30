@@ -5,6 +5,7 @@ import { presentClassic } from "./widget_classic"
 import { CommandIntent } from "./app_intents"
 import { bodyClosure, bodyLock, closureLabel, loadSnapshot, Snapshot, WIDGET_DOORS, WidgetCommand } from "./core/widget_cmds"
 import { ClosureState, LockState } from "./core/proto_consts"
+import { loadCarSnapshot } from "./core/car_snapshot"
 
 const BG:DynamicShapeStyle={light:"#FFFFFF",dark:"#1C1C1E"}
 const MAIN:DynamicShapeStyle={light:"#1C1C1E",dark:"#FFFFFF"}
@@ -16,10 +17,9 @@ const ICON:Record<Part,string>={lock:"lock.fill",frunk:"car.front.waves.up",trun
 const KEYS:Partial<Record<Part,string>>={...WIDGET_DOORS,frunk:"frontTrunk",trunk:"rearTrunk",charge:"chargePort"}
 function num(v:unknown,u="",d=0){return typeof v==="number"&&Number.isFinite(v)?v.toFixed(d)+u:"—"}
 function when(at:unknown){return typeof at==="number"&&Number.isFinite(at)?new Date(at).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}):"未读取"}
-function cache():{car?:Record<string,any>;at?:number;times?:Record<string,number>}|null {try{
+function cache(){try{
  const c=Storage.get<{vin?:string;paired?:boolean}>("tesla_key.config.v1")
- const d=Storage.get<{vin?:string;car?:Record<string,any>;at?:number;times?:Record<string,number>}>("tesla_key.car.v1")
- return c?.paired&&c.vin&&d?.vin===c.vin?d:null
+ return c?.paired&&c.vin?loadCarSnapshot(c.vin):null
 }catch{return null}}
 function partInfo(p:Part,s:Snapshot|null):{status:string;command:WidgetCommand|null;label:string;icon:string} {
  if(p==="lock"){

@@ -122,9 +122,8 @@ export class InfotainmentClient {
     return data
   }
 
-  /** 精确位置仅在用户主动请求时读取。 */
-  async locationState(): Promise<Msg> {
-    const response = await this.send({ getVehicleData: { getLocationState: {} } }, "读取车辆位置", 5000, true)
+  async locationState(timeoutMs = 5000): Promise<Msg> {
+    const response = await this.send({ getVehicleData: { getLocationState: {} } }, "读取车辆位置", timeoutMs, true)
     const location = response.vehicleData?.location_state
     if (!location) throw Errors.badResponse("车辆未返回位置")
     return location

@@ -13,12 +13,14 @@ import { VehicleStatus } from "../client/vcsec"
 import { Act, CATEGORIES, Category, HeaterLevel, isValidPin, Seat } from "../client/infotainment"
 import { Msg } from "../client/dispatcher"
 import { record } from "./history_store"
+import { loadCarSnapshot, ST_CAR, type CarData } from "../core/car_snapshot"
+import { vehicleSample } from "../core/vehicle_samples"
 import { isRecentVehicleFix, readVehiclePositionFix, type PositionFix } from "../core/parking_position"
 import { executeSteps, findScene, parkingReport, SceneStep } from "../core/scenes"
-import { hasBodyStatus, bodyClosure, resolvedClosure, closureOpen, checkedClosureRequest, COMMAND_ZH, isDoorCommand, isLockedState, isWidgetCommand, loadSnapshot as loadBodySnapshot, nextSelective, saveSnapshot, waitForTarget, WIDGET_DOORS, WidgetCommand } from "../core/widget_cmds"
+import { hasBodyStatus, bodyClosure, bodyLock, resolvedClosure, closureOpen, checkedClosureRequest, COMMAND_ZH, isDoorCommand, isLockedState, isWidgetCommand, loadSnapshot as loadBodySnapshot, nextSelective, saveSnapshot, waitForTarget, WIDGET_DOORS, WidgetCommand } from "../core/widget_cmds"
 
-const ST_CAR: string = "tesla_key.car.v1"
 const RSSI_INTERVAL_MS: number = 3000
+const WIDGET_CLOSURES = [...Object.values(WIDGET_DOORS), "frontTrunk", "rearTrunk", "chargePort"]
 /** 单条指令（含连接、唤醒车机）的总时限 */
 const RUN_LIMIT_MS: number = 120000
 
@@ -53,23 +55,13 @@ export interface AppState {
   carMissing: Partial<Record<Category, string>>
 }
 
-export type CarData = Partial<Record<Category, Msg>>
-
 function loadSnapshot(): { status: VehicleStatus; at: number; selective?: boolean } | null {
   return loadBodySnapshot<VehicleStatus>()
 }
 
-function loadCarSnapshot(): { car: CarData; at: number; vin?:string; times?:Partial<Record<Category,number>> } | null {
-  try {
-    return Storage.get<{ car: CarData; at: number; vin?:string; times?:Partial<Record<Category,number>> }>(ST_CAR)
-  } catch (_e) {
-    return null
-  }
-}
-
 const snap = loadSnapshot()
-const rawCarSnap = loadCarSnapshot()
-const carSnap = rawCarSnap?.vin === loadConfig().vin ? rawCarSnap : null
+const config = loadConfig()
+const carSnap = loadCarSnapshot(config.vin)
 let state: AppState = {
   conn: "idle",
   connErr: null,
@@ -81,7 +73,7 @@ let state: AppState = {
   selective: snap?.selective ?? false,
   keyId: null,
   hasKey: hasPrivateKey(),
-  config: loadConfig(),
+  config,
   okCount: 0,
   errCount: 0,
   car: carSnap?.car ?? {},
@@ -102,11 +94,16 @@ function set(patch: Partial<AppState>): void {
   for (const l of [...listeners]) l()
 }
 
-/** Adopt a newer saved background snapshot without labelling it live. */
-export function reloadBodyCache():void{
- if(state.live||state.busy)return
- const snap=loadBodySnapshot<VehicleStatus>()
- if(snap&&snap.at>(state.statusAt??0))set({status:snap.status,statusAt:snap.at,selective:snap.selective===true,live:false})
+/** Adopt newer vehicle data saved by the background task without labelling it live. */
+export function reloadVehicleCache():void{
+ if(state.busy)return
+ if(!state.live){
+  const snap=loadBodySnapshot<VehicleStatus>()
+  if(snap&&snap.at>(state.statusAt??0))set({status:snap.status,statusAt:snap.at,selective:snap.selective===true,live:false})
+ }
+ if(state.carLoading||state.carLive||!state.config.paired)return
+ const car=loadCarSnapshot(state.config.vin)
+ if(car?.at&&car.at>(state.carAt??0))set({car:car.car,carAt:car.at,carTimes:car.times??{},carLive:false})
 }
 export function getState(): AppState {
   return state
@@ -134,19 +131,27 @@ export function useApp(): AppState {
   return s
 }
 
-function applyStatus(st: VehicleStatus): void {
+function applyStatus(st: VehicleStatus, refreshWidget = false): void {
   if(!hasBodyStatus(st)){log.warn("VCSEC 返回空状态，忽略");return}
   const at: number = Date.now()
   if(!st.closureStatuses)log.info("VCSEC 有效状态：开合组省略；按原版零值兼容")
   // 单门弹开后车辆报 UNLOCKED，但实测其余门和前后备箱仍然拉不开：这个标记的规则见 core/widget_cmds 的 nextSelective
   const selective: boolean = nextSelective(state.selective, null, false, st.vehicleLockState)
+  const previous = state.status
+  const widgetChanged = refreshWidget && (!state.live || selective !== state.selective ||
+    bodyLock(previous) !== bodyLock(st) || previous?.userPresence !== st.userPresence ||
+    previous?.vehicleSleepStatus !== st.vehicleSleepStatus ||
+    WIDGET_CLOSURES.some(key => bodyClosure(previous, key) !== bodyClosure(st, key)))
   set({ status: st, statusAt: at, live: true, selective })
   // 单门弹开标记一起保存：重新打开 App 时车辆仍报 UNLOCKED，但其余门其实还锁着
   saveSnapshot({ status: st, at, selective })
+  if (widgetChanged) {
+    try { Widget.reloadAll() } catch (_) {}
+  }
 }
 
 client.onStatusPush = (st: VehicleStatus) => {
-  applyStatus(st)
+  applyStatus(st, true)
   for (const l of [...pushListeners]) l(st)
 }
 
@@ -242,7 +247,7 @@ export function ensureConnected(): Promise<void> {
   connecting = (async () => {
     try {
       await client.connect()
-      applyStatus(await client.status())
+      applyStatus(await client.status(), true)
     } finally {
       connecting = null
     }
@@ -366,26 +371,31 @@ async function settleAndReload(cmd: WidgetCommand): Promise<void> {
 
 // ---- 车机（Infotainment） ----
 
-/** 首页手动读取。复用车机请求互斥，位置不进入通用状态缓存或行车统计。 */
-export async function readVehiclePosition(expectedVin: string): Promise<PositionFix> {
+/** 复用车机请求互斥，位置不进入通用状态缓存或行车统计。自动读取只使用已建立的连接。 */
+export async function readVehiclePosition(expectedVin: string, automatic = false): Promise<PositionFix> {
   if (!expectedVin || state.config.vin !== expectedVin || !state.hasKey || !state.config.paired) {
     throw new Error("请先完成当前车辆的蓝牙钥匙配对。")
   }
   if (state.busy || state.carLoading) throw new Error("车辆正在处理其他请求，请稍后重试。")
+  if (automatic && (!client.connected || !state.live || state.status?.vehicleSleepStatus !== SleepStatus.AWAKE)) {
+    throw new Error("车辆尚未就绪。")
+  }
   set({ busy: "vehiclePosition" })
   try {
-    await ensureConnected()
-    if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
-    if (!state.live || state.status?.vehicleSleepStatus !== SleepStatus.AWAKE) {
-      applyStatus(await client.status())
-    }
-    if (state.live && state.status?.vehicleSleepStatus === SleepStatus.ASLEEP) {
-      throw new Error("车辆正在休眠，请在车辆唤醒后重试。")
+    if (!automatic) {
+      await ensureConnected()
+      if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
+      if (!state.live || state.status?.vehicleSleepStatus !== SleepStatus.AWAKE) {
+        applyStatus(await client.status())
+      }
+      if (state.live && state.status?.vehicleSleepStatus === SleepStatus.ASLEEP) {
+        throw new Error("车辆正在休眠，请在车辆唤醒后重试。")
+      }
     }
     const location = await client.locationState()
     if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
     let fix = readVehiclePositionFix(location, Date.now())
-    if (!fix || !isRecentVehicleFix(fix, Date.now())) {
+    if (!automatic && (!fix || !isRecentVehicleFix(fix, Date.now()))) {
       // 手动刷新时给车机一次更新旧定位的机会。第二次失败仍可使用第一份有效回包。
       await sleep(1000)
       if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
@@ -430,8 +440,8 @@ export function refreshCar(cats: Category[] = ALL_CATS, wake: boolean = true, sh
           const at=Date.now()
           reads++
           set({ car: { ...state.car, [cat]: data }, carAt: at, carTimes:{...state.carTimes,[cat]:at}, carLive: true, carMissing: missing })
-          if(cat==="charge")record({vin,at,source:"ble",kind:"charge",soc:data.battery_level,range:typeof data.battery_range==="number"?data.battery_range*1.609344:undefined,added:data.charge_energy_added,charging:data.charging_state?.type==="Charging"})
-          if(cat==="drive")record({vin,at,source:"ble",kind:"odometer",km:typeof data.odometer_in_hundredths_of_a_mile==="number"?data.odometer_in_hundredths_of_a_mile/100*1.609344:undefined})
+          const sample = vehicleSample(vin, cat, data, at)
+          if (sample) record(sample)
         } catch (e: any) {
           const msg: string = describeError(e)
           log.warn(`读取车机 ${cat} 失败: ${msg}`)

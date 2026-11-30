@@ -1,4 +1,4 @@
-import { List,Section,Text,VStack,HStack,Spacer,Button,useState,useEffect,VirtualNode } from "scripting"
+import { AppEvents,List,Section,Text,VStack,HStack,Spacer,Button,useState,useEffect,VirtualNode } from "scripting"
 import { getState } from "./store"
 import { history,clearHistory,clearOldSamples,subscribeHistory } from "./history_store"
 import { summarizeDays,historyDays,rangeEstimate,localDay } from "../core/history"
@@ -6,7 +6,14 @@ import { fmt,clock,Metric,LinkRow } from "./native"
 export function HistoryPage():VirtualNode{
  const [data,setData]=useState(history())
  const vin=getState().config.vin||""
- useEffect(()=>{setData(history());return subscribeHistory(()=>setData(history()))},[])
+ useEffect(()=>{
+  const reload=()=>setData(history())
+  const onPhase=(phase:string)=>{if(phase==="active")reload()}
+  reload()
+  const unsubscribe=subscribeHistory(reload)
+  AppEvents.scenePhase.addListener(onPhase)
+  return ()=>{unsubscribe();AppEvents.scenePhase.removeListener(onPhase)}
+ },[])
  const now=Date.now(),day=new Date();day.setHours(0,0,0,0)
  const week=new Date(day);week.setDate(day.getDate()-6)
  const month=new Date(day);month.setDate(day.getDate()-29)

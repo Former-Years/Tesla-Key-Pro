@@ -6,13 +6,13 @@
  * Apache-2.0. Original license retained; see LICENSE and NOTICE.
  */
 // Tesla Key Pro 原生导航：主页、分类车控、设置、统计、诊断
-import { AppEvents, Navigation, NavigationDestination, NavigationStack, Script, useEffect, useObservable, VirtualNode } from "scripting"
+import { AppEvents, Navigation, NavigationDestination, NavigationStack, Script, useEffect, useObservable, useState, VirtualNode } from "scripting"
 import { HomePage } from "./ui/home"
 import { ControlsPage, CONTROL_GROUPS, type ControlGroup } from "./ui/controls"
 import { KeysPage } from "./ui/keys"
 import { DebugPage } from "./ui/debug"
 import { HistoryPage } from "./ui/history_page"
-import { autoConnect, disconnect, getState, handleRemote, reloadKeyInfo, reloadBodyCache, setProximityForeground } from "./ui/store"
+import { autoConnect, disconnect, getState, handleRemote, reloadKeyInfo, reloadVehicleCache, setProximityForeground } from "./ui/store"
 import { ST_MAIN_SESSION } from "./core/widget_cmds"
 import { loadConfig } from "./core/keystore"
 import { setLogEnabled } from "./core/log"
@@ -21,6 +21,7 @@ type Page = "keys" | "debug" | "stats" | ControlGroup
 
 function App(): VirtualNode {
   const path = useObservable<string[]>([])
+  const [foreground, setForeground] = useState(true)
   const push = (p: Page): void => path.setValue([...path.value, p])
   const pop = (): void => path.setValue(path.value.slice(0, -1))
   const s = getState()
@@ -28,16 +29,22 @@ function App(): VirtualNode {
   useEffect(() => {
     reloadKeyInfo()
     if (s.hasKey) autoConnect()
-    reloadBodyCache()
+    reloadVehicleCache()
     setProximityForeground(true)
-    const phase=(value:string)=>setProximityForeground(value==="active")
+    const phase = (value: string): void => {
+      const active = value === "active"
+      if (active) reloadVehicleCache()
+      setForeground(active)
+      setProximityForeground(active)
+    }
     AppEvents.scenePhase.addListener(phase)
-    const timer=setInterval(reloadBodyCache,5000)
+    const timer=setInterval(reloadVehicleCache,5000)
     return ()=>{clearInterval(timer);AppEvents.scenePhase.removeListener(phase);setProximityForeground(false)}
   }, [])
 
   return <NavigationStack path={path}>
-    <HomePage onKeys={() => push("keys")} onStats={() => push("stats")} onGroup={push} isActive={()=>path.value.length===0} navigationDestination={
+    <HomePage onKeys={() => push("keys")} onStats={() => push("stats")} onGroup={push}
+      foreground={foreground} isActive={()=>path.value.length===0} navigationDestination={
         <NavigationDestination>
           {(page: string) => {
             if (CONTROL_GROUPS.includes(page as ControlGroup)) return <ControlsPage group={page as ControlGroup} isActive={()=>path.value[path.value.length-1]===page} onBack={pop} onKeys={()=>push("keys")}/>

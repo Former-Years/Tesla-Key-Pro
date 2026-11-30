@@ -30,7 +30,7 @@ export function KeysPage(p: { onBack: () => void; onDebug: () => void }): Virtua
   useEffect(()=>{void readBg()},[])
   const manageBg=async()=>{
     if(bgBusy)return
-    const i=await Dialog.actionSheet({title:"后台蓝牙",message:"后台只读取车身状态，不自动开锁、上锁或唤醒车机。系统决定实际运行时机。",actions:[{label:"注册 / 更新后台任务"},{label:"停用并解除注册"},{label:"刷新任务状态"}]})
+    const i=await Dialog.actionSheet({title:"后台蓝牙",message:"后台读取车身状态，车机已唤醒时也尝试读取位置、电量和里程。运行时机由 iOS 决定。",actions:[{label:"注册 / 更新后台任务"},{label:"停用并解除注册"},{label:"刷新任务状态"}]})
     if(i==null)return
     setBgBusy(true)
     try{if(i===0){await registerBackground();await Dialog.alert({title:"注册完成",message:"可在 Scripting → 更多 → 后台蓝牙查看任务。实际连接与读取需实车验证。"})}else if(i===1)await stopBackground();await readBg()}catch(e:any){await Dialog.alert({title:"后台蓝牙",message:describeError(e)})}finally{setBgBusy(false)}
@@ -147,7 +147,7 @@ export function KeysPage(p: { onBack: () => void; onDebug: () => void }): Virtua
       <LinkRow title="低功耗模式" symbol="leaf" action={()=>powerMenu("低功耗模式",carActions.lowPower)} disabled={!ready}/>
       <LinkRow title="保持附件供电" symbol="bolt.circle" action={()=>powerMenu("保持附件供电",carActions.keepAccessoryPower)} disabled={!ready}/>
     </Section>
-    <Section header={<Text>后台蓝牙</Text>} footer={<Text>由 iOS 调度后台事件，只读车身状态，不自动开锁或上锁。更新脚本后可重新注册。</Text>}>
+    <Section header={<Text>后台蓝牙</Text>} footer={<Text>由 iOS 调度后台读取。车机已唤醒时尝试更新位置与车况。更新脚本后请重新注册。</Text>}>
       <LinkRow title="后台蓝牙" detail={bgBusy?"处理中…":bg} symbol="antenna.radiowaves.left.and.right" action={manageBg} disabled={bgBusy||!idle}/>
     </Section>
     <Section header={<Text>自动门锁 · 前台试验</Text>} footer={<Text>仅当前脚本前台运行时有效。启用后需观察到连续信号跨区变化；车辆须明确在 P 挡、无人且开合件关闭。断连、退到后台或指令异常时暂停。不能替代官方手机钥匙。</Text>}>

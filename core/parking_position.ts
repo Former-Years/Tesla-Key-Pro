@@ -34,6 +34,8 @@ interface VehicleLocationState {
 
 const RECENT_FIX_MS = 120_000
 const MIN_RAW_DISAGREEMENT_METERS = 100
+const ST_POSITION = "tesla_key.parking_position.v1"
+const ST_BACKGROUND_POSITION = "tesla_key.background.position.v1"
 
 export function coordinates(latitude: unknown, longitude: unknown): Coordinates | null {
   if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null
@@ -50,6 +52,43 @@ export function validFixTime(value: unknown, now: number): number | undefined {
 
 export function isRecentVehicleFix(fix: PositionFix, now: number): boolean {
   return fix.capturedAt !== undefined && now - fix.capturedAt <= RECENT_FIX_MS
+}
+
+function loadStoredPosition(key: string, vin: string): ParkingPosition | null {
+  try {
+    const saved = Storage.get<ParkingPosition & Partial<Coordinates>>(key)
+    if (saved?.vin !== vin || saved.source !== "vehicle") return null
+    const now = Date.now()
+    const savedAt = validFixTime(saved.savedAt, now)
+    const wgs84 = coordinates(saved.wgs84?.latitude, saved.wgs84?.longitude)
+      ?? coordinates(saved.latitude, saved.longitude)
+    const gcj02 = coordinates(saved.gcj02?.latitude, saved.gcj02?.longitude)
+    if (savedAt === undefined || (!wgs84 && !gcj02)) return null
+    return { vin, source: "vehicle", savedAt, wgs84: wgs84 ?? undefined, gcj02: gcj02 ?? undefined,
+      capturedAt: validFixTime(saved.capturedAt, now), accuracyMeters: saved.accuracyMeters }
+  } catch {
+    return null
+  }
+}
+
+export function loadParkingPosition(vin: string): ParkingPosition | null {
+  const foreground = loadStoredPosition(ST_POSITION, vin)
+  const background = loadStoredPosition(ST_BACKGROUND_POSITION, vin)
+  if (!foreground) return background
+  if (!background) return foreground
+  const diff = (background.capturedAt ?? 0) - (foreground.capturedAt ?? 0)
+  return diff > 0 || (diff === 0 && background.savedAt > foreground.savedAt) ? background : foreground
+}
+
+export function saveParkingPosition(vin: string, fix: PositionFix, background = false): ParkingPosition {
+  const previous = loadParkingPosition(vin)
+  if (previous?.capturedAt !== undefined) {
+    if (fix.capturedAt === undefined) throw new Error("车机未返回定位时间，已保留上次位置。")
+    if (fix.capturedAt < previous.capturedAt) throw new Error("车机返回的位置较旧，已保留上次位置。")
+  }
+  const next: ParkingPosition = { ...fix, source: "vehicle", vin, savedAt: Date.now() }
+  if (!Storage.set(background ? ST_BACKGROUND_POSITION : ST_POSITION, next)) throw new Error("无法保存车辆位置。")
+  return next
 }
 
 export function readVehiclePositionFix(data: VehicleLocationState, now: number): PositionFix | null {
