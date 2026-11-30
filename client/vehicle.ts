@@ -66,7 +66,8 @@ export class VehicleClient {
     const id: string = await this.transport.connect(this.config.localName, this.config.peripheralId)
     if (id !== this.config.peripheralId) {
       this.config.peripheralId = id
-      saveConfig(this.config)
+      const current = loadConfig()
+      if (current.vin === this.config.vin) saveConfig({ ...current, peripheralId: id })
     }
     this.reloadKey()
   }
@@ -145,8 +146,8 @@ export class VehicleClient {
 
   // ---- 核心指令（VCSEC，需要已配对） ----
 
-  unlock(): Promise<void> {
-    return this.vcsec.rke(RKEAction.UNLOCK)
+  unlock(beforeSend?: () => Promise<void>): Promise<void> {
+    return this.vcsec.rke(RKEAction.UNLOCK, beforeSend)
   }
 
   lock(): Promise<void> {

@@ -1,4 +1,3 @@
-import { initialProximity, observeProximity, safeProximityCommand, type Motion } from "../core/proximity"
 // Modified for Tesla Key Pro 1.0; thanks to alexcz-a11y (https://github.com/alexcz-a11y/tesla-key-scripting). Apache-2.0; see LICENSE and NOTICE.
 // 界面状态：单例车辆客户端 + 连接 / 状态推送 / RSSI / 进行中的指令，各页面通过 useApp() 订阅
 import { useEffect, useState, Widget } from "scripting"
@@ -15,11 +14,13 @@ import { Msg } from "../client/dispatcher"
 import { record } from "./history_store"
 import { loadCarSnapshot, ST_CAR, type CarData } from "../core/car_snapshot"
 import { vehicleSample } from "../core/vehicle_samples"
+import { canLockEmptyVehicle, canUnlockVehicle, hasApproach, hasDeparture, initialApproachSignal, initialAwayLockSignal, isApproachSignal, isDepartureSignal, isParked, observeApproachSignal, observeAwayLockSignal } from "../core/away_lock"
 import { isRecentVehicleFix, readVehiclePositionFix, type PositionFix } from "../core/parking_position"
 import { executeSteps, findScene, parkingReport, SceneStep } from "../core/scenes"
 import { hasBodyStatus, bodyClosure, bodyLock, resolvedClosure, closureOpen, checkedClosureRequest, COMMAND_ZH, isDoorCommand, isLockedState, isWidgetCommand, loadSnapshot as loadBodySnapshot, nextSelective, saveSnapshot, waitForTarget, WIDGET_DOORS, WidgetCommand } from "../core/widget_cmds"
 
 const RSSI_INTERVAL_MS: number = 3000
+const AUTO_LOCK_ATTEMPT_MS = 10000
 const WIDGET_CLOSURES = [...Object.values(WIDGET_DOORS), "frontTrunk", "rearTrunk", "chargePort"]
 /** 单条指令（含连接、唤醒车机）的总时限 */
 const RUN_LIMIT_MS: number = 120000
@@ -155,70 +156,137 @@ client.onStatusPush = (st: VehicleStatus) => {
   for (const l of [...pushListeners]) l(st)
 }
 
-// Only enabled explicitly for this running foreground session. No persistent
-// arming across script restart, minimization, or loss of the BLE connection.
-let proximity=initialProximity()
-let armed=false
-let foreground=false
-let autoLast=0
-let autoBusy=false
-export function setProximityForeground(active:boolean){
- foreground=active
- if(!active){armed=false;proximity=initialProximity()}
+let rssiTimer: ReturnType<typeof setInterval> | null = null
+let doorAutomationMonitoring = false
+let awayLockSignal = initialAwayLockSignal
+let approachSignal = initialApproachSignal
+let doorAutomationGeneration = 0
+
+function disarmApproachUnlock(): void {
+  approachSignal = { ...initialApproachSignal, armed: false }
 }
-export function armProximity(){armed=true;proximity=initialProximity()}
-export function disarmProximity(){armed=false;proximity=initialProximity()}
-export function proximityArmed(){return armed&&foreground}
-async function proximityTick(v:number|null){
- if(!armed||!foreground||!state.hasKey||!state.config.paired||state.conn!=="connected"||(!state.config.autoUnlock&&!state.config.autoLock)){proximity=initialProximity();return}
- if(autoBusy||state.busy||state.carLoading){proximity=initialProximity();return}
- const r=observeProximity(proximity,v,Date.now(),state.config.unlockRssi,state.config.leaveRssi)
- proximity=r.state
- const motion=r.transition
- if(!motion||Date.now()-autoLast<60000||motion==="near"&&!state.config.autoUnlock||motion==="far"&&!state.config.autoLock)return
- const vin=state.config.vin
- const driveAt=state.carTimes.drive??0
- // Do not wake the infotainment system for automatic operations.
- if(!state.carLive||state.carMissing.drive||Date.now()-driveAt>30000)return
- autoBusy=true;set({busy:"proximity"})
- try{
-  const body=await client.status()
-  if(!armed||!foreground||state.config.vin!==vin||state.conn!=="connected"||Date.now()-driveAt>30000)return
-  const cmd=safeProximityCommand(motion,body,state.car.drive)
-  if(!cmd||cmd==="lock"&&!state.config.autoLock||cmd==="unlock"&&!state.config.autoUnlock)return
-  const fresh=await client.transport.readRSSI()
-  if(!armed||!foreground||state.config.vin!==vin||state.conn!=="connected"||!(cmd==="lock"?state.config.autoLock:state.config.autoUnlock)||fresh==null||!Number.isFinite(fresh)||fresh>=0||fresh< -120||Date.now()-driveAt>30000)return
-  if(motion==="near"?fresh<state.config.unlockRssi:fresh>state.config.leaveRssi)return
-  autoLast=Date.now()
-  // A failure with ambiguous outcome never triggers a replay.
-  if(cmd==="lock")await client.lock();else await client.unlock()
-  set({selective:false})
-  applyStatus(await client.status())
-  Widget.reloadAll()
- }catch(e:any){disarmProximity();log.warn("自动门锁已暂停："+describeError(e));set({connErr:"自动门锁已暂停，请确认车辆状态"})}
- finally{autoBusy=false;set({busy:null})}
+
+function resetDoorAutomationSamples(): void {
+  awayLockSignal = initialAwayLockSignal
+  approachSignal = { ...initialApproachSignal, armed: approachSignal.armed }
+  doorAutomationGeneration++
 }
-let rssiTimer: any = null
+
+export function setDoorAutomationMonitoring(active: boolean): void {
+  if (active === doorAutomationMonitoring) return
+  doorAutomationMonitoring = active
+  resetDoorAutomationSamples()
+}
+
+function doorAutomationAvailable(): boolean {
+  return doorAutomationMonitoring && state.hasKey && state.config.paired &&
+    state.conn === "connected" && client.connected
+}
+
+async function considerDoorAutomation(rssi: number | null, sampledAt: number): Promise<void> {
+  if (!doorAutomationAvailable()) return
+  const unlockEnabled = state.config.approachUnlockEnabled === true
+  const lockEnabled = state.config.awayLockEnabled === true
+  if (unlockEnabled) approachSignal = observeApproachSignal(approachSignal, rssi, sampledAt)
+  if (lockEnabled) awayLockSignal = observeAwayLockSignal(awayLockSignal, rssi, sampledAt)
+  const unlock = unlockEnabled && hasApproach(approachSignal)
+  const lock = lockEnabled && hasDeparture(awayLockSignal)
+  if ((!unlock && !lock) || state.busy || state.carLoading || connecting) return
+
+  const generation = doorAutomationGeneration
+  const vin = state.config.vin
+  const currentAttempt = () => generation === doorAutomationGeneration && state.config.vin === vin &&
+    doorAutomationAvailable() && Date.now() - sampledAt <= AUTO_LOCK_ATTEMPT_MS
+  if (unlock) {
+    disarmApproachUnlock()
+    const stillAllowed = () => currentAttempt() && state.config.approachUnlockEnabled === true
+    set({ busy: "approachUnlock" })
+    try {
+      const before = await client.status()
+      if (!stillAllowed() || !canUnlockVehicle(before)) return
+      await client.unlock(async () => {
+        if (!stillAllowed()) throw new Error("已停止靠近解锁")
+        const latest = await client.transport.readRSSI()
+        if (!stillAllowed() || !isApproachSignal(latest) || !canUnlockVehicle(client.lastStatus)) {
+          throw new Error("靠近信号或车锁状态已变化")
+        }
+      })
+      const result = await client.status()
+      if (state.config.vin === vin && state.conn === "connected") {
+        set({ selective: false })
+        applyStatus(result, true)
+      }
+      if (bodyLock(result) !== LockState.UNLOCKED) log.warn("靠近解锁已发送，未确认车辆已解锁")
+    } catch (cause) {
+      log.warn("靠近解锁未确认：" + describeError(cause))
+    } finally {
+      if (state.busy === "approachUnlock") set({ busy: null })
+    }
+    return
+  }
+
+  // The next away-lock attempt needs a new near-to-far cycle.
+  awayLockSignal = initialAwayLockSignal
+  const stillAllowed = () => currentAttempt() && state.config.awayLockEnabled === true
+  set({ busy: "awayLock" })
+  try {
+    const before = await client.status()
+    if (!stillAllowed() || !canLockEmptyVehicle(before)) return
+    const drive = await client.carState("drive", false)
+    const driveReadAt = Date.now()
+    if (!stillAllowed() || !isParked(drive)) return
+    const current = await client.status()
+    if (!stillAllowed() || !canLockEmptyVehicle(current)) return
+    const latest = await client.transport.readRSSI()
+    if (!stillAllowed() || !isDepartureSignal(latest) || Date.now() - driveReadAt > 5000) return
+    await client.lock()
+    const result = await client.status()
+    if (state.config.vin === vin && state.conn === "connected") {
+      set({ selective: false })
+      applyStatus(result, true)
+    }
+    if (!isLockedState(bodyLock(result))) log.warn("离车上锁已发送，未确认车辆已上锁")
+  } catch (cause) {
+    log.warn("离车上锁未确认：" + describeError(cause))
+  } finally {
+    if (state.busy === "awayLock") set({ busy: null })
+  }
+}
 
 function startRssi(): void {
-  if (rssiTimer) return
+  if (rssiTimer !== null) return
+  let sampling = false
   const tick = async (): Promise<void> => {
-    const v: number | null = await client.transport.readRSSI()
-    if (v != null && v !== state.rssi) set({ rssi: v })
-    await proximityTick(v)
+    if (sampling) return
+    sampling = true
+    try {
+      const readStartedAt = Date.now()
+      const value = await client.transport.readRSSI()
+      if (rssiTimer === timer) {
+        const sampledAt = Date.now()
+        const rssi = typeof value === "number" && Number.isFinite(value) && value < 0 && value >= -120 ? value : null
+        set({ rssi })
+        // A delayed callback can arrive after iOS resumes the script. Don't count it as a new sample.
+        await considerDoorAutomation(sampledAt - readStartedAt <= RSSI_INTERVAL_MS ? rssi : null, sampledAt)
+      }
+    } finally {
+      sampling = false
+    }
   }
+  const timer = setInterval(() => void tick(), RSSI_INTERVAL_MS)
+  rssiTimer = timer
   void tick()
-  rssiTimer = setInterval(() => void tick(), RSSI_INTERVAL_MS)
 }
 
 function stopRssi(): void {
-  if (rssiTimer) clearInterval(rssiTimer)
+  if (rssiTimer !== null) clearInterval(rssiTimer)
   rssiTimer = null
+  resetDoorAutomationSamples()
 }
 
 client.transport.onStateChange = (s: ConnState, err?: string) => {
   if (s === "connected") startRssi()
-  else {stopRssi();disarmProximity()}
+  else stopRssi()
   set({ conn: s, connErr: err ?? null, live: s === "connected" ? state.live : false, carLive: s === "connected" ? state.carLive : false, rssi: s === "connected" ? state.rssi : null })
 }
 
@@ -229,10 +297,18 @@ export function reloadKeyInfo(): void {
 
 export function updateConfig(patch: Partial<VehicleConfig>): void {
   const c: VehicleConfig = { ...loadConfig(), ...patch }
+  const changedVehicle = c.vin !== state.config.vin
+  if (changedVehicle) {
+    c.awayLockEnabled = false
+    c.approachUnlockEnabled = false
+  }
+  const changedUnlock = c.approachUnlockEnabled !== state.config.approachUnlockEnabled
+  if (changedVehicle || changedUnlock || c.paired !== state.config.paired) approachSignal = initialApproachSignal
+  if (changedVehicle || changedUnlock || c.awayLockEnabled !== state.config.awayLockEnabled || c.paired !== state.config.paired) {
+    resetDoorAutomationSamples()
+  }
   saveConfig(c)
-  if (c.vin !== state.config.vin) {
-    disarmProximity()
-    c.autoUnlock=false;c.autoLock=false;saveConfig(c)
+  if (changedVehicle) {
     set({config:c,car:{},carAt:null,carTimes:{},carLive:false,status:null,statusAt:null,live:false,selective:false})
     try { Storage.remove(ST_CAR); Storage.remove("tesla_key.snapshot.v1") } catch (_) {}
   } else set({ config: c })
@@ -337,7 +413,10 @@ async function doRemote(cmd: WidgetCommand): Promise<{ ok: boolean; error?: stri
     await ensureConnected()
     if (cmd === "unlock" || cmd === "lock") {
       if (cmd === "unlock") await client.unlock()
-      else await client.lock()
+      else {
+        if (state.config.approachUnlockEnabled) disarmApproachUnlock()
+        await client.lock()
+      }
       set({ selective: false })
     } else {
       // 开合类指令按最新状态决定发不发（已经到位就不发，重复执行也安全）
@@ -691,6 +770,7 @@ export const actions = {
     set({ selective: false })
   }),
   lock: () => run("lock", async () => {
+    if (state.config.approachUnlockEnabled) disarmApproachUnlock()
     await client.lock()
     set({ selective: false })
   }),

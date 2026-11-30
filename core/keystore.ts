@@ -22,6 +22,7 @@ export async function setVin(vin: string): Promise<VehicleConfig> {
     c.localName = await vehicleLocalName(v)
     c.peripheralId = undefined
     c.paired = false
+    c.approachUnlockEnabled = false
     clearSessions()
   }
   saveConfig(c)
@@ -54,6 +55,7 @@ export function createPrivateKey(): Uint8Array {
   if (!ok) throw new Error("无法把私钥写入钥匙串")
   const c: VehicleConfig = loadConfig()
   c.paired = false
+  c.approachUnlockEnabled = false
   saveConfig(c)
   clearSessions()
   saveLocalPublic(publicKeyFromPrivate(sk))
@@ -64,6 +66,7 @@ export function deletePrivateKey(): void {
   Keychain.remove(KC_PRIVATE)
   const c: VehicleConfig = loadConfig()
   c.paired = false
+  c.approachUnlockEnabled = false
   saveConfig(c)
   clearSessions()
   saveLocalPublic(null)

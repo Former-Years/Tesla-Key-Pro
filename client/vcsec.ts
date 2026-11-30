@@ -112,14 +112,14 @@ export class VcsecClient {
   /** 发送 UnsignedMessage 到 VCSEC，按官方规则重试，直到终态 */
   /** early：外部观察到动作已完成（例如状态推送）时 resolve，提前结束等待 */
   /** readOnly：查询类请求（状态、钥匙列表），回复丢包时可以安全重发 */
-  private result(unsigned: Msg, auth: boolean, done: TerminalTest, timeoutMs: number = DEFAULT_TIMEOUT_MS, early?: Promise<void>, readOnly: boolean = false): Promise<Msg> {
+  private result(unsigned: Msg, auth: boolean, done: TerminalTest, timeoutMs: number = DEFAULT_TIMEOUT_MS, early?: Promise<void>, readOnly: boolean = false, beforeSend?: () => Promise<void>): Promise<Msg> {
     return this.serial(async () => {
       const payload: Uint8Array = encode(Types.UnsignedMessage, unsigned)
       const deadline: number = Date.now() + timeoutMs
       if (auth) await this.d.startSession(Domain.VCSEC, timeoutMs)
       while (true) {
         let err: unknown
-        const p: Pending = await this.d.send(Domain.VCSEC, { protobuf_message_as_bytes: payload }, auth, readOnly)
+        const p: Pending = await this.d.send(Domain.VCSEC, { protobuf_message_as_bytes: payload }, auth, readOnly, beforeSend)
         try {
           return await this.readUntil(p, done, deadline, early)
         } catch (e) {
@@ -154,8 +154,8 @@ export class VcsecClient {
 
   // ---- 需要已配对的钥匙 ----
 
-  async rke(action: number): Promise<void> {
-    await this.result({ RKEAction: action }, true, noCommandStatus)
+  async rke(action: number, beforeSend?: () => Promise<void>): Promise<void> {
+    await this.result({ RKEAction: action }, true, noCommandStatus, DEFAULT_TIMEOUT_MS, undefined, false, beforeSend)
   }
 
   /** 开合件动作，例如 { rearTrunk: ClosureMove.MOVE } */

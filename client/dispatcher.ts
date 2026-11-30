@@ -291,7 +291,7 @@ export class Dispatcher {
    * 发送一条 RoutableMessage。auth=true 时用该域会话加密 payload（需先 startSession）。
    * 返回 Pending，调用方读完回复后必须 close()。
    */
-  async send(domain: DomainId, payload: Msg, auth: boolean, readOnly: boolean = false): Promise<Pending> {
+  async send(domain: DomainId, payload: Msg, auth: boolean, readOnly: boolean = false, beforeSend?: () => Promise<void>): Promise<Pending> {
     if (!this.transport.isConnected) throw Errors.notConnected()
     const uuid: Uint8Array = randomBytes(UUID_LEN)
     const addr: Uint8Array = domain === Domain.VCSEC ? randomBytes(ADDRESS_LEN) : this.address
@@ -314,6 +314,7 @@ export class Dispatcher {
       const c = s.exportCache()
       if (c) saveSession(c)
     }
+    if (beforeSend) await beforeSend()
     this.pending.set(p.key, p)
     try {
       await this.transport.send(encode(Types.RoutableMessage, msg))

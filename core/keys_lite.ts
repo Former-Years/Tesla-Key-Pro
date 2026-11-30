@@ -26,14 +26,8 @@ export interface VehicleConfig {
   pairedAt?: number
   /** 本机钥匙在车辆白名单里的槽位（读钥匙列表时记下） */
   keySlot?: number
-  /** 靠近自动解锁 */
-  autoUnlock: boolean
-  /** 平滑后 RSSI 高于此值视为“贴近” */
-  unlockRssi: number
-  /** 平滑后 RSSI 低于此值视为“离开” */
-  leaveRssi: number
-  /** 离开后自动上锁 */
-  autoLock: boolean
+  awayLockEnabled: boolean
+  approachUnlockEnabled: boolean
   debugLog: boolean
 }
 
@@ -43,16 +37,15 @@ export const DEFAULT_CONFIG: VehicleConfig = {
   name: "Model Y",
   localName: "",
   paired: false,
-  autoUnlock: false,
-  unlockRssi: -62,
-  leaveRssi: -85,
-  autoLock: false,
+  awayLockEnabled: false,
+  approachUnlockEnabled: false,
   debugLog: false,
 }
 
 export function loadConfig(): VehicleConfig {
-  const c: Partial<VehicleConfig> | null = Storage.get<Partial<VehicleConfig>>(ST_CONFIG)
-  return { ...DEFAULT_CONFIG, ...(c ?? {}) }
+  type StoredConfig = Partial<VehicleConfig> & Partial<Record<"autoUnlock" | "autoLock" | "unlockRssi" | "leaveRssi", unknown>>
+  const { autoUnlock, autoLock, unlockRssi, leaveRssi, ...current } = Storage.get<StoredConfig>(ST_CONFIG) ?? {}
+  return { ...DEFAULT_CONFIG, ...current }
 }
 
 export function saveConfig(c: VehicleConfig): void {

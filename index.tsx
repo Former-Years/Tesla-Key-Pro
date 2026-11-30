@@ -12,7 +12,7 @@ import { ControlsPage, CONTROL_GROUPS, type ControlGroup } from "./ui/controls"
 import { KeysPage } from "./ui/keys"
 import { DebugPage } from "./ui/debug"
 import { HistoryPage } from "./ui/history_page"
-import { autoConnect, disconnect, getState, handleRemote, reloadKeyInfo, reloadVehicleCache, setProximityForeground } from "./ui/store"
+import { autoConnect, disconnect, getState, handleRemote, reloadKeyInfo, reloadVehicleCache, setDoorAutomationMonitoring } from "./ui/store"
 import { ST_MAIN_SESSION } from "./core/widget_cmds"
 import { loadConfig } from "./core/keystore"
 import { setLogEnabled } from "./core/log"
@@ -30,16 +30,17 @@ function App(): VirtualNode {
     reloadKeyInfo()
     if (s.hasKey) autoConnect()
     reloadVehicleCache()
-    setProximityForeground(true)
     const phase = (value: string): void => {
       const active = value === "active"
       if (active) reloadVehicleCache()
       setForeground(active)
-      setProximityForeground(active)
     }
     AppEvents.scenePhase.addListener(phase)
     const timer=setInterval(reloadVehicleCache,5000)
-    return ()=>{clearInterval(timer);AppEvents.scenePhase.removeListener(phase);setProximityForeground(false)}
+    return ()=>{
+      clearInterval(timer)
+      AppEvents.scenePhase.removeListener(phase)
+    }
   }, [])
 
   return <NavigationStack path={path}>
@@ -74,10 +75,12 @@ async function main(): Promise<void> {
       return await handleRemote(cmd)
     })
     Storage.set(ST_MAIN_SESSION, sessionId)
+    setDoorAutomationMonitoring(true)
     await Navigation.present({ element: <App />, modalPresentationStyle: "fullScreen" })
   } catch (e: any) {
     console.error("[main] 出错: " + String(e?.message ?? e))
   } finally {
+    setDoorAutomationMonitoring(false)
     try {
       if (sessionId) {
         ScriptSession.unregister(sessionId)

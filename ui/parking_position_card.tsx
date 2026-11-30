@@ -114,8 +114,8 @@ export function ParkingPositionCard(p: {
     if (p.foreground) setSaved(loadParkingPosition(p.vin))
   }, [p.vin, p.foreground])
   const position = saved?.vin === p.vin ? saved : null
-  // 车机返回中国区坐标时，内嵌地图使用该点对齐高德底图。
-  const mapPoint = position?.gcj02 ?? position?.wgs84
+  // MapKit 接收 WGS84；中国区底图的高德署名不会改变输入坐标系。
+  const mapPoint = position?.wgs84
   const mapAvailable = typeof MapCameraPosition !== "undefined" && !!Map && !!Marker && !!useObservable
   const canRefresh = p.vehicleReady && !p.vehicleBusy && !pending
 
@@ -177,6 +177,9 @@ export function ParkingPositionCard(p: {
   }
 
   const emptyTitle = !p.vehicleReady ? "配对车辆后可读取位置" : pending ? "正在读取车辆位置…" : "尚未读取位置"
+  const placeholderTitle = !position ? emptyTitle
+    : !mapAvailable ? "此版本暂不支持内嵌地图"
+    : "缺少预览坐标，可使用导航"
   const now = Date.now()
   const timeSummary = position?.capturedAt
     ? `${isRecentVehicleFix(position, now) ? "上次定位" : "历史位置"}  ${positionTime(position.capturedAt, now)}`
@@ -189,10 +192,10 @@ export function ParkingPositionCard(p: {
   return <Section header={<Text>车辆位置</Text>}>
     <VStack alignment="leading" spacing={10} frame={{ maxWidth: "infinity" }} padding={{ vertical: 4 }}>
       <ZStack frame={{ maxWidth: "infinity", height: 172 }}>
-        {position && mapPoint && mapAvailable
+        {mapPoint && mapAvailable
           ? <VehicleMap point={mapPoint} height={172} />
-          : <MapPlaceholder height={172} title={position ? "此版本暂不支持内嵌地图" : emptyTitle} />}
-        {position && mapPoint && mapAvailable
+          : <MapPlaceholder height={172} title={placeholderTitle} />}
+        {mapPoint && mapAvailable
           ? <Button buttonStyle="plain" action={() => setPreview(true)} accessibilityLabel="打开车辆位置预览"
               sheet={{
                 isPresented: preview,

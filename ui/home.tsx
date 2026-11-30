@@ -1,4 +1,3 @@
-import { disarmProximity } from "./store"
 // Modified for Tesla Key Pro 1.0; thanks to alexcz-a11y (https://github.com/alexcz-a11y/tesla-key-scripting). Apache-2.0; see LICENSE and NOTICE.
 // 原生系统列表、圆角分组与导航栏；数据来自实际 BLE 回包或本机缓存。
 import { Button, HStack, Image, List, Navigation, ProgressView, Script, Section, Spacer, Text, VirtualNode, VStack, useEffect, ZStack } from "scripting"
@@ -108,7 +107,7 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
    <Section header={<Text>蓝牙连接与刷新</Text>}>
      <LinkRow title="刷新车身状态" detail="只读取车锁、车门及开合件，不主动唤醒车机" symbol="arrow.triangle.2.circlepath" action={()=>refreshBody()} disabled={!ready||busy} disclosure={false}/>
      <LinkRow title="唤醒车机" symbol="power" action={()=>explicit("唤醒车机",actions.wake)} disabled={!ready||busy}/>
-     {Script.supportsMinimization()?<LinkRow title="收起到后台" symbol="arrow.down.right.and.arrow.up.left" action={()=>{disarmProximity();void Script.minimize()}}/>:null}
+     {Script.supportsMinimization()?<LinkRow title="收起到后台" symbol="arrow.down.right.and.arrow.up.left" action={()=>void Script.minimize()}/>:null}
      <LinkRow title={s.carLoading?"正在读取…":"刷新蓝牙车况"} detail="仅手动刷新可唤醒休眠车辆" symbol="arrow.clockwise" action={manual} disabled={busy} disclosure={false}/>
      {s.connErr?<Text font="caption" foregroundStyle="secondaryLabel">{s.connErr}</Text>:null}
      {s.carErr?<Text font="caption" foregroundStyle="secondaryLabel">{s.carErr}</Text>:null}
