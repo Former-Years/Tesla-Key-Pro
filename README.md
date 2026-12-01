@@ -34,7 +34,7 @@
 <div align="center">
 <img src="https://github.com/alexcz-a11y/tesla-key-scripting/raw/readme-assets/widgets-small.png" alt="原版小号小组件" width="100%">
 <br><br>
-<img src="readme-assets/app-ui.png" alt="Tesla Key Pro 六屏展示，包括首页车速、地图导航、媒体控制、车辆数据、钥匙设置和自动门锁" width="100%">
+<img src="readme-assets/app-ui-dark-6.png" alt="Tesla Key Pro 六屏展示，包括首页车速、地图导航、媒体控制、车辆数据、钥匙设置和自动门锁" width="100%">
 </div>
 
 界面采用 iOS 原生风格，首页用卡片展示车况和常用车控，车辆功能、详细数据和钥匙设置按分组排列。
