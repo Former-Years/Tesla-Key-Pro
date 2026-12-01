@@ -14,6 +14,7 @@ import { Msg } from "../client/dispatcher"
 import { record } from "./history_store"
 import { loadCarSnapshot, ST_CAR, type CarData } from "../core/car_snapshot"
 import { vehicleSample } from "../core/vehicle_samples"
+import { readDrivingStatus, type DrivingStatus } from "../core/driving_status"
 import { canLockEmptyVehicle, canUnlockVehicle, hasApproach, hasDeparture, initialApproachSignal, initialAwayLockSignal, isApproachSignal, isDepartureSignal, isParked, observeApproachSignal, observeAwayLockSignal } from "../core/away_lock"
 import { isRecentVehicleFix, readVehiclePositionFix, type PositionFix } from "../core/parking_position"
 import { executeSteps, findScene, parkingReport, SceneStep } from "../core/scenes"
@@ -54,6 +55,7 @@ export interface AppState {
   carErr: string | null
   /** 本次读取失败的分类及原因（例如本车不回复胎压） */
   carMissing: Partial<Record<Category, string>>
+  driving: DrivingStatus | null
 }
 
 function loadSnapshot(): { status: VehicleStatus; at: number; selective?: boolean } | null {
@@ -84,6 +86,7 @@ let state: AppState = {
   carLoading: false,
   carErr: null,
   carMissing: {},
+  driving: null,
 }
 
 const listeners: Set<() => void> = new Set()
@@ -287,7 +290,7 @@ function stopRssi(): void {
 client.transport.onStateChange = (s: ConnState, err?: string) => {
   if (s === "connected") startRssi()
   else stopRssi()
-  set({ conn: s, connErr: err ?? null, live: s === "connected" ? state.live : false, carLive: s === "connected" ? state.carLive : false, rssi: s === "connected" ? state.rssi : null })
+  set({ conn: s, connErr: err ?? null, live: s === "connected" ? state.live : false, carLive: s === "connected" ? state.carLive : false, rssi: s === "connected" ? state.rssi : null, driving: s === "connected" ? state.driving : null })
 }
 
 export function reloadKeyInfo(): void {
@@ -309,7 +312,7 @@ export function updateConfig(patch: Partial<VehicleConfig>): void {
   }
   saveConfig(c)
   if (changedVehicle) {
-    set({config:c,car:{},carAt:null,carTimes:{},carLive:false,status:null,statusAt:null,live:false,selective:false})
+    set({config:c,car:{},carAt:null,carTimes:{},carLive:false,status:null,statusAt:null,live:false,selective:false,driving:null})
     try { Storage.remove(ST_CAR); Storage.remove("tesla_key.snapshot.v1") } catch (_) {}
   } else set({ config: c })
 }
@@ -451,7 +454,7 @@ async function settleAndReload(cmd: WidgetCommand): Promise<void> {
 // ---- 车机（Infotainment） ----
 
 /** 复用车机请求互斥，位置不进入通用状态缓存或行车统计。自动读取只使用已建立的连接。 */
-export async function readVehiclePosition(expectedVin: string, automatic = false): Promise<PositionFix> {
+export async function readVehiclePosition(expectedVin: string, automatic = false, maxAgeMs?: number): Promise<PositionFix> {
   if (!expectedVin || state.config.vin !== expectedVin || !state.hasKey || !state.config.paired) {
     throw new Error("请先完成当前车辆的蓝牙钥匙配对。")
   }
@@ -474,7 +477,7 @@ export async function readVehiclePosition(expectedVin: string, automatic = false
     const location = await client.locationState()
     if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
     let fix = readVehiclePositionFix(location, Date.now())
-    if (!automatic && (!fix || !isRecentVehicleFix(fix, Date.now()))) {
+    if (!automatic && (!fix || !isRecentVehicleFix(fix, Date.now(), maxAgeMs))) {
       // 手动刷新时给车机一次更新旧定位的机会。第二次失败仍可使用第一份有效回包。
       await sleep(1000)
       if (state.config.vin !== expectedVin) throw new Error("车辆已切换，请重新读取。")
@@ -492,6 +495,24 @@ export async function readVehiclePosition(expectedVin: string, automatic = false
 
 const ALL_CATS: Category[] = Object.keys(CATEGORIES) as Category[]
 let refreshing: Promise<void> | null = null
+
+/** The home speed read is transient and never wakes the vehicle. */
+export async function refreshDrivingStatus(): Promise<void> {
+  if (state.busy || state.carLoading || !state.hasKey || !state.config.paired ||
+      !client.connected || !state.live || state.status?.vehicleSleepStatus !== SleepStatus.AWAKE) return
+  const vin = state.config.vin
+  set({ busy: "drivingStatus" })
+  try {
+    const data = await client.carState("drive", false, 3500)
+    if (state.config.vin === vin && state.conn === "connected") {
+      set({ driving: readDrivingStatus(data, Date.now()) })
+    }
+  } catch {
+    if (state.config.vin === vin) set({ driving: null })
+  } finally {
+    set({ busy: null })
+  }
+}
 
 /**
  * 读车机状态（逐个分类，车机睡着会先唤醒）。一个分类失败不影响其他分类；
@@ -518,6 +539,7 @@ export function refreshCar(cats: Category[] = ALL_CATS, wake: boolean = true, sh
           if(vin!==state.config.vin)throw Error("车辆配置已改变，请重新读取")
           const at=Date.now()
           reads++
+          if (cat === "drive" && state.conn === "connected") set({ driving: readDrivingStatus(data, at) })
           set({ car: { ...state.car, [cat]: data }, carAt: at, carTimes:{...state.carTimes,[cat]:at}, carLive: true, carMissing: missing })
           const sample = vehicleSample(vin, cat, data, at)
           if (sample) record(sample)

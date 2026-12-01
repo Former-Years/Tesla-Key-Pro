@@ -21,7 +21,8 @@ interface VehicleLocationState {
   longitude?: number
   native_latitude?: number
   native_longitude?: number
-  native_type?: { WGS?: object; GCJ?: object }
+  native_location_supported?: boolean
+  native_type?: { type?: string; WGS?: object; GCJ?: object }
   corrected_latitude?: number
   corrected_longitude?: number
   geo_latitude?: number
@@ -29,11 +30,9 @@ interface VehicleLocationState {
   geo_accuracy?: number
   gps_as_of?: number
   estimated_gps_valid?: boolean
-  estimated_to_raw_distance?: number
 }
 
 const RECENT_FIX_MS = 120_000
-const MIN_RAW_DISAGREEMENT_METERS = 100
 const ST_POSITION = "tesla_key.parking_position.v1"
 const ST_BACKGROUND_POSITION = "tesla_key.background.position.v1"
 
@@ -50,8 +49,8 @@ export function validFixTime(value: unknown, now: number): number | undefined {
     : undefined
 }
 
-export function isRecentVehicleFix(fix: PositionFix, now: number): boolean {
-  return fix.capturedAt !== undefined && now - fix.capturedAt <= RECENT_FIX_MS
+export function isRecentVehicleFix(fix: PositionFix, now: number, maxAgeMs = RECENT_FIX_MS): boolean {
+  return fix.capturedAt !== undefined && now - fix.capturedAt <= maxAgeMs
 }
 
 function loadStoredPosition(key: string, vin: string): ParkingPosition | null {
@@ -102,33 +101,35 @@ export function readVehiclePositionFix(data: VehicleLocationState, now: number):
   const accuracyMeters = typeof data.geo_accuracy === "number" && Number.isFinite(data.geo_accuracy) && data.geo_accuracy > 0
     ? data.geo_accuracy
     : undefined
-  // 车机估算点通常更准。偏差显著且超过原始 GPS 的误差范围时，使用原始点。
-  const estimatedInvalid = data.estimated_gps_valid === false
-  const distance = data.estimated_to_raw_distance
-  const rawDisagreement = typeof distance === "number" && Number.isFinite(distance)
-    && distance >= Math.max(MIN_RAW_DISAGREEMENT_METERS, 3 * (accuracyMeters ?? 0))
-  if (estimatedInvalid || (raw && rawDisagreement)) {
+  // Keep the vehicle's region-specific estimate whenever the vehicle still considers it valid.
+  if (data.estimated_gps_valid === false) {
     return raw ? { wgs84: raw, capturedAt, accuracyMeters } : null
   }
 
-  const native = coordinates(data.native_latitude, data.native_longitude)
-  const wgs84 = (data.native_type?.WGS ? native : null) ?? coordinates(data.latitude, data.longitude)
-  const gcj02 = (data.native_type?.GCJ ? native : null) ?? coordinates(data.corrected_latitude, data.corrected_longitude)
-  if (wgs84 || gcj02) return { wgs84: wgs84 ?? raw ?? undefined, gcj02: gcj02 ?? undefined, capturedAt }
+  const native = data.native_location_supported === false ? null : coordinates(data.native_latitude, data.native_longitude)
+  const type = data.native_type?.type ?? (data.native_type?.GCJ ? "GCJ" : data.native_type?.WGS ? "WGS" : undefined)
+  const wgs84 = (type === "WGS" ? native : null) ?? coordinates(data.latitude, data.longitude)
+  const gcj02 = (type === "GCJ" ? native : null) ?? coordinates(data.corrected_latitude, data.corrected_longitude)
+  if (wgs84 || gcj02) return { wgs84: wgs84 ?? undefined, gcj02: gcj02 ?? undefined, capturedAt }
   return raw ? { wgs84: raw, capturedAt, accuracyMeters } : null
+}
+
+/** Use the same vehicle fix for the preview and each navigation destination. */
+export function parkingMapPoint(fix: PositionFix): Coordinates | undefined {
+  return fix.gcj02 ?? fix.wgs84
 }
 
 export type NavigationMap = "amap" | "apple" | "baidu"
 
 export function parkingDirectionsURL(fix: PositionFix, map: NavigationMap): string | null {
-  const gcj02 = map !== "apple" ? fix.gcj02 : undefined
-  const point = gcj02 ?? fix.wgs84
+  const point = parkingMapPoint(fix)
   if (!point) return null
+  const gcj02 = fix.gcj02 !== undefined
   const { latitude, longitude } = point
   const destination = `${latitude},${longitude}`
   switch (map) {
     case "amap":
-      return `iosamap://path?sourceApplication=Tesla%20Key%20Pro&dlat=${latitude}&dlon=${longitude}&dev=${gcj02 ? 0 : 1}&t=2`
+      return `iosamap://path?sourceApplication=Tesla%20Key%20Pro&dlat=${latitude}&dlon=${longitude}&dname=%E8%BD%A6%E8%BE%86%E4%BD%8D%E7%BD%AE&dev=${gcj02 ? 0 : 1}&t=2`
     case "baidu":
       return `baidumap://map/direction?origin=${encodeURIComponent("我的位置")}&destination=${destination}&coord_type=${gcj02 ? "gcj02" : "wgs84"}&mode=walking&src=ios.formeryears.teslakeypro`
     case "apple":

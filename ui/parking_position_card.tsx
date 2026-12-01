@@ -4,14 +4,16 @@ import {
   useEffect, useMemo, useObservable, useRef, useState, type VirtualNode,
 } from "scripting"
 import {
-  isRecentVehicleFix, loadParkingPosition, parkingDirectionsURL, saveParkingPosition, type Coordinates,
+  isRecentVehicleFix, loadParkingPosition, parkingDirectionsURL, parkingMapPoint, saveParkingPosition, type Coordinates,
   type NavigationMap, type ParkingPosition,
 } from "../core/parking_position"
 import { describeError } from "../core/errors"
 import { getState, readVehiclePosition } from "./store"
 
 const AUTO_REFRESH_INTERVAL_MS = 60_000
-const AUTO_REFRESH_CHECK_MS = 5_000
+const DRIVE_REFRESH_INTERVAL_MS = 8_000
+const DRIVE_FIX_MAX_AGE_MS = 20_000
+const AUTO_REFRESH_CHECK_MS = 2_000
 const MAP_CORNER = { type: "rect", cornerRadius: 16 } as const
 const ACTION_CORNER = { type: "rect", cornerRadius: 12 } as const
 const ACTION_COLUMNS: GridItem[] = [
@@ -24,14 +26,16 @@ const NAVIGATION_MAPS: { id: NavigationMap; title: string }[] = [
   { id: "baidu", title: "百度地图" },
 ]
 
-function VehicleMap({ point, height }: { point: Coordinates; height: number }): VirtualNode {
+function VehicleMap({ point, height, interactive = false }: { point: Coordinates; height: number; interactive?: boolean }): VirtualNode {
   const { latitude, longitude } = point
   const target = useMemo(() => MapCameraPosition.region({
     center: { latitude, longitude },
     span: { latitudeDelta: 0.003, longitudeDelta: 0.003 },
   }), [latitude, longitude])
   const camera = useObservable(target)
-  useEffect(() => { camera.setValue(target) }, [target])
+  useEffect(() => {
+    if (!interactive || !camera.value.positionedByUser) camera.setValue(target)
+  }, [target, interactive])
 
   return <Map
     cameraPosition={camera}
@@ -39,7 +43,7 @@ function VehicleMap({ point, height }: { point: Coordinates; height: number }): 
     clipShape={MAP_CORNER}
     mapStyle={{ style: "standard", elevation: "flat", pointsOfInterest: "excludingAll" }}
   >
-    <Marker title="上次车辆位置" coordinate={{ latitude, longitude }}
+    <Marker title="车辆位置" coordinate={{ latitude, longitude }}
       systemImage="car.fill" tint="systemBlue" />
   </Map>
 }
@@ -47,7 +51,7 @@ function VehicleMap({ point, height }: { point: Coordinates; height: number }): 
 function positionTime(timestamp: number, now: number): string {
   const fix = new Date(timestamp)
   const today = new Date(now)
-  const time = fix.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
+  const time = fix.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
   if (fix.toDateString() === today.toDateString()) return time
   const date = fix.toLocaleDateString("zh-CN", {
     year: fix.getFullYear() === today.getFullYear() ? undefined : "numeric",
@@ -101,6 +105,7 @@ export function ParkingPositionCard(p: {
   vehicleReady: boolean
   vehicleBusy: boolean
   automaticReady: boolean
+  driving: boolean
   foreground: boolean
   isActive: () => boolean
 }): VirtualNode {
@@ -108,72 +113,86 @@ export function ParkingPositionCard(p: {
   const [preview, setPreview] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const reading = useRef(false)
+  const reading = useRef<Promise<void> | null>(null)
   const lastReadAt = useRef(-Infinity)
+  useEffect(() => {
+    lastReadAt.current = -Infinity
+    setError(null)
+  }, [p.vin])
   useEffect(() => {
     if (p.foreground) setSaved(loadParkingPosition(p.vin))
   }, [p.vin, p.foreground])
   const position = saved?.vin === p.vin ? saved : null
-  // MapKit 接收 WGS84；中国区底图的高德署名不会改变输入坐标系。
-  const mapPoint = position?.wgs84
+  const mapPoint = position ? parkingMapPoint(position) : undefined
   const mapAvailable = typeof MapCameraPosition !== "undefined" && !!Map && !!Marker && !!useObservable
   const canRefresh = p.vehicleReady && !p.vehicleBusy && !pending
 
-  async function refresh(automatic = false): Promise<void> {
-    if (reading.current || (!automatic && !canRefresh)) return
-    reading.current = true
+  function refresh(automatic = false): Promise<void> {
+    if (reading.current) return reading.current
+    if (!automatic && !canRefresh) return Promise.resolve()
+    const operation = readPosition(automatic)
+    reading.current = operation
+    return operation
+  }
+
+  async function readPosition(automatic: boolean): Promise<void> {
     lastReadAt.current = Date.now()
-    setPending(true)
-    if (!automatic) setError(null)
+    if (!automatic) {
+      setPending(true)
+      setError(null)
+    }
     try {
-      const fix = await readVehiclePosition(p.vin, automatic)
+      const fix = await readVehiclePosition(p.vin, automatic, p.driving ? DRIVE_FIX_MAX_AGE_MS : undefined)
       if (getState().config.vin !== p.vin) throw new Error("车辆已切换，请重新读取。")
       setSaved(saveParkingPosition(p.vin, fix))
       setError(null)
     } catch (cause) {
       if (!automatic) setError(describeError(cause))
     } finally {
-      reading.current = false
-      setPending(false)
+      reading.current = null
+      if (!automatic) setPending(false)
     }
   }
 
   useEffect(() => {
-    if (!p.automaticReady || preview) return
-    let nextRefreshAt = 0
+    if (!p.automaticReady) return
+    const interval = p.driving ? DRIVE_REFRESH_INTERVAL_MS : AUTO_REFRESH_INTERVAL_MS
     const check = (): void => {
-      if (!p.isActive()) {
-        nextRefreshAt = 0
-        return
-      }
-      const now = Date.now()
+      if (!p.isActive() || Date.now() - lastReadAt.current < interval || reading.current) return
       const s = getState()
-      if (now < nextRefreshAt || now - lastReadAt.current < AUTO_REFRESH_CHECK_MS ||
-          reading.current || s.busy || s.carLoading || s.config.vin !== p.vin) return
-      nextRefreshAt = now + AUTO_REFRESH_INTERVAL_MS
+      if (s.busy || s.carLoading || s.config.vin !== p.vin) return
       void refresh(true)
     }
     check()
     const timer = setInterval(check, AUTO_REFRESH_CHECK_MS)
     return () => clearInterval(timer)
-  }, [p.vin, p.automaticReady, preview])
+  }, [p.vin, p.automaticReady, p.driving])
 
   async function chooseNavigation(): Promise<void> {
-    if (!position || getState().config.vin !== position.vin) return
-    const choices = NAVIGATION_MAPS.flatMap(map => {
-      const url = parkingDirectionsURL(position, map.id)
-      return url ? [{ label: map.title, url }] : []
+    if (!position || getState().config.vin !== p.vin) return
+    const index = await Dialog.actionSheet({
+      title: "选择导航地图", actions: NAVIGATION_MAPS.map(({ title }) => ({ label: title })),
     })
-    if (!choices.length) return
-    const index = await Dialog.actionSheet({ title: "选择导航地图", actions: choices.map(({ label }) => ({ label })) })
-    const selected = index === null ? undefined : choices[index]
-    if (!selected || getState().config.vin !== position.vin) return
+    const selected = index === null ? undefined : NAVIGATION_MAPS[index]
+    if (!selected || getState().config.vin !== p.vin) return
+    const current = loadParkingPosition(p.vin) ?? position
+    const s = getState()
+    if (reading.current) await reading.current
+    else if (p.automaticReady && !s.busy && !s.carLoading &&
+        !isRecentVehicleFix(current, Date.now(), p.driving ? DRIVE_REFRESH_INTERVAL_MS : AUTO_REFRESH_INTERVAL_MS)) {
+      await refresh(true)
+    }
+    if (getState().config.vin !== p.vin) return
+    const latest = loadParkingPosition(p.vin) ?? current
+    setSaved(latest)
+    const url = parkingDirectionsURL(latest, selected.id)
+    if (!url) return
     try {
-      if (await Safari.openURL(selected.url)) return
+      if (await Safari.openURL(url)) return
     } catch {
       // Opening a custom scheme can fail when the map app is unavailable.
     }
-    await Dialog.alert({ title: `无法打开${selected.label}`, message: "请确认已安装该地图 App，或选择其他地图。" })
+    await Dialog.alert({ title: `无法打开${selected.title}`, message: "请确认已安装该地图 App，或选择其他地图。" })
   }
 
   const emptyTitle = !p.vehicleReady ? "配对车辆后可读取位置" : pending ? "正在读取车辆位置…" : "尚未读取位置"
@@ -182,7 +201,7 @@ export function ParkingPositionCard(p: {
     : "缺少预览坐标，可使用导航"
   const now = Date.now()
   const timeSummary = position?.capturedAt
-    ? `${isRecentVehicleFix(position, now) ? "上次定位" : "历史位置"}  ${positionTime(position.capturedAt, now)}`
+    ? `${isRecentVehicleFix(position, now, p.driving ? DRIVE_FIX_MAX_AGE_MS : undefined) ? "车机定位" : "历史位置"}  ${positionTime(position.capturedAt, now)}`
     : position ? "定位时间未知" : null
   const accuracy = position?.accuracyMeters
   const locationSummary = accuracy && accuracy > 50
@@ -205,7 +224,7 @@ export function ParkingPositionCard(p: {
                     navigationTitle="车辆位置" navigationBarTitleDisplayMode="inline"
                     toolbar={{ cancellationAction: <Button title="关闭" action={() => setPreview(false)} /> }}
                   >
-                    <VehicleMap point={mapPoint} height={340} />
+                    <VehicleMap point={mapPoint} height={340} interactive />
                     {locationSummary ? <Text font="caption" foregroundStyle="secondaryLabel">{locationSummary}</Text> : null}
                   </VStack>
                 </NavigationStack>,

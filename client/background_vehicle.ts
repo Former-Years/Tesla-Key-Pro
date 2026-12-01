@@ -7,7 +7,7 @@ import { Dispatcher, type MessageTransport } from "./dispatcher"
 import { InfotainmentClient, type Category } from "./infotainment"
 
 const READS: readonly (Category | "location")[] =
-  ["charge", "drive", "location", "climate", "closures", "tire", "media", "update", "mediaDetail"]
+  ["charge", "location", "drive", "climate", "closures", "tire", "media", "update", "mediaDetail"]
 
 export async function refreshBackgroundVehicle(
   transport: MessageTransport, vin: string, deadline: number, isCurrent: () => boolean,

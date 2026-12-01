@@ -220,6 +220,8 @@ function parseResponse(m: Msg): Msg {
   }
   if (r.vehicleData?.location_state) {
     log.rx("CarServer 已收到车辆位置回包")
+  } else if (r.vehicleData?.drive_state) {
+    log.rx("CarServer 已收到行驶状态回包")
   } else {
     log.rx("CarServer " + debugJSON(Types.CarServerResponse, body).slice(0, 600))
   }

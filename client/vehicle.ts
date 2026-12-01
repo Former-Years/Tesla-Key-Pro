@@ -264,9 +264,9 @@ export class VehicleClient {
   }
 
   /** 读车机状态分类；wake=false 时车机没回应就失败，不发唤醒 */
-  async carState(cat: Category, wake: boolean = true): Promise<Msg> {
+  async carState(cat: Category, wake: boolean = true, timeoutMs = cat === "tire" ? TIRE_TIMEOUT_MS : CS_TIMEOUT_MS): Promise<Msg> {
     await this.ensureInfotainment(wake)
-    return this.cs.state(cat, cat === "tire" ? TIRE_TIMEOUT_MS : CS_TIMEOUT_MS)
+    return this.cs.state(cat, timeoutMs)
   }
 
   async locationState(): Promise<Msg> {

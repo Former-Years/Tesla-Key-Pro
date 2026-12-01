@@ -2,8 +2,9 @@
 // 原生系统列表、圆角分组与导航栏；数据来自实际 BLE 回包或本机缓存。
 import { Button, HStack, Image, List, Navigation, ProgressView, Script, Section, Spacer, Text, VirtualNode, VStack, useEffect, ZStack } from "scripting"
 import { SleepStatus, LockState, ClosureState, UserPresence } from "../core/proto_consts"
-import { actions, autoConnect, disconnect, getState, refreshCar, refreshBody, displayClosure, useApp } from "./store"
+import { actions, autoConnect, disconnect, getState, refreshCar, refreshBody, refreshDrivingStatus, displayClosure, useApp } from "./store"
 import { bodyLock, isLockedState } from "../core/widget_cmds"
+import { recentDrivingStatus } from "../core/driving_status"
 import type { ControlGroup } from "./controls"
 import { MediaPanel } from "./media_panel"
 import { CarOverview } from "./car_overview"
@@ -15,6 +16,7 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
  const s=useApp(), dismiss=Navigation.useDismiss()
  const ready=s.hasKey&&s.config.paired, busy=!!s.busy||s.carLoading
  const connected=s.conn==="connected", awake=s.status?.vehicleSleepStatus===SleepStatus.AWAKE
+ const driving=ready&&connected&&s.live&&awake&&p.foreground?recentDrivingStatus(s.driving,Date.now()):null
  const ch=ready?s.car.charge??{}:{}, cl=ready?s.car.climate??{}:{}, tp=ready?s.car.tire??{}:{}, dr=ready?s.car.drive??{}:{}
  const status=ready?s.status:null
  const cs={frontTrunk:displayClosure(s,"frontTrunk"),rearTrunk:displayClosure(s,"rearTrunk"),chargePort:displayClosure(s,"chargePort")}
@@ -36,17 +38,28 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
  useEffect(()=>{
    if(!ready||!connected||!p.foreground)return
    let active=true
+   let lastDriveAttempt=-Infinity
+   let lastBulkAttempt=-Infinity
    const read=async()=>{
      const x=getState()
      if(!active||!p.isActive()||x.busy||x.carLoading||x.conn!=="connected")return
      if(!x.live||!x.statusAt||Date.now()-x.statusAt>45000)await refreshBody(true)
      const y=getState()
-     if(!active||!p.isActive()||!y.live||y.busy||y.status?.vehicleSleepStatus!==SleepStatus.AWAKE)return
-     const cats=(["charge","closures","climate","media","mediaDetail","drive","update","tire"] as const).filter(c=>(!y.carTimes[c]||Date.now()-y.carTimes[c]!>60000)&&!(["tire","mediaDetail"].includes(c)&&y.carMissing[c]))
+     if(!active||!p.isActive()||!y.live||y.busy||y.carLoading||y.status?.vehicleSleepStatus!==SleepStatus.AWAKE)return
+     const now=Date.now()
+     const drive=recentDrivingStatus(y.driving,now)
+     if(now-lastDriveAttempt>=(drive?.inGear?4000:10000)){
+       lastDriveAttempt=now
+       await refreshDrivingStatus()
+       return
+     }
+     if(now-lastBulkAttempt<15000)return
+     lastBulkAttempt=now
+     const cats=(["charge","closures","climate","media","mediaDetail","drive","update","tire"] as const).filter(c=>(!y.carTimes[c]||now-y.carTimes[c]!>60000)&&!(["tire","mediaDetail"].includes(c)&&y.carMissing[c]))
      await refreshCar(cats.slice(0,2),false,()=>active&&p.isActive())
    }
    const first=setTimeout(read,700)
-   const timer=setInterval(read,15000)
+   const timer=setInterval(read,2000)
    return ()=>{active=false;clearTimeout(first);clearInterval(timer)}
  },[ready,connected,p.foreground])
  const manual=async()=>{
@@ -76,7 +89,17 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
  }}>
    <Section>
      <VStack alignment="leading" spacing={14} padding={{top:10,bottom:10}}>
-       <HStack><VStack alignment="leading" spacing={5}><Text font="title2" fontWeight="bold">Model Y</Text><Text font="caption" foregroundStyle="secondaryLabel">{connection} · {awake?"车辆已唤醒":status?.vehicleSleepStatus===SleepStatus.ASLEEP?"休眠中":"状态未知"}</Text></VStack><Spacer/></HStack>
+       <HStack alignment="top" spacing={8}>
+         <VStack alignment="leading" spacing={5}>
+           <Text font="title2" fontWeight="bold">Model Y</Text>
+           <Text font="caption" foregroundStyle="secondaryLabel">{connection} · {awake?"车辆已唤醒":status?.vehicleSleepStatus===SleepStatus.ASLEEP?"休眠中":"状态未知"}</Text>
+         </VStack>
+         <Spacer minLength={0}/>
+         {driving ? <VStack alignment="trailing" spacing={4}>
+           {driving.speedKmh !== undefined ? <Text font="title3" fontWeight="semibold">{`${driving.speedKmh} km/h`}</Text> : null}
+           <Text font="caption" foregroundStyle="secondaryLabel">{driving.label}</Text>
+         </VStack> : null}
+       </HStack>
        <HStack alignment="firstTextBaseline"><Text font="largeTitle" fontWeight="semibold" foregroundStyle="label">{fmt(battery,"%")}</Text><Spacer/><VStack alignment="trailing" spacing={3}><Text font="title2" fontWeight="semibold">{fmt(range," km")}</Text><Text font="caption" foregroundStyle="secondaryLabel">表显续航</Text></VStack></HStack>
        {battery!=null?<ProgressView value={battery} total={100} progressViewStyle="linear" tint="#30B96A"/>:<Text font="caption" foregroundStyle="secondaryLabel">尚未读取电量</Text>}
        <HStack><Image systemName={locked?"lock.fill":lock!=null?"lock.open":"lock"} foregroundStyle="secondaryLabel"/><Text font="subheadline">{lockText}{partial?" · 部分解锁":""}{!s.live&&status?" · 缓存":""}</Text><Spacer/><Text font="caption" foregroundStyle="secondaryLabel">{state?CHARGE[state]??state:"充电未知"}</Text></HStack>
@@ -94,7 +117,9 @@ export function HomePage(p:{onKeys:()=>void;onStats:()=>void;onGroup:(g:ControlG
      <CarOverview summary={summary} updated={updated} parts={parts} live={s.live&&connected} busy={busy} enabled={ready} locked={lock==null?undefined:locked} onPart={onPart} onLock={()=>explicit(locked?"解锁":"上锁",locked?actions.unlock:actions.lock)}/>
    </Section>
    <ParkingPositionCard vin={s.config.vin} vehicleReady={ready} vehicleBusy={busy}
-     automaticReady={p.foreground && ready && connected && s.live && awake} foreground={p.foreground} isActive={p.isActive} />
+     automaticReady={p.foreground && ready && connected && s.live && awake}
+     driving={driving?.inGear ?? (status?.userPresence === UserPresence.PRESENT)}
+     foreground={p.foreground} isActive={p.isActive} />
    <Section header={<Text>车辆功能</Text>}>
      <LinkRow title="车身与连接" detail="前后备箱、充电口、寻车" symbol="car.fill" action={()=>p.onGroup("body")}/>
      <LinkRow title="空调与座椅" symbol="fan" action={()=>p.onGroup("climate")}/>
