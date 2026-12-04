@@ -6,6 +6,7 @@ import { CommandIntent } from "./app_intents"
 import { bodyClosure, bodyLock, closureLabel, loadSnapshot, Snapshot, WIDGET_DOORS, WidgetCommand } from "./core/widget_cmds"
 import { ClosureState, LockState } from "./core/proto_consts"
 import { loadCarSnapshot } from "./core/car_snapshot"
+import { readingTime } from "./core/widget_freshness"
 
 const BG:DynamicShapeStyle={light:"#FFFFFF",dark:"#1C1C1E"}
 const MAIN:DynamicShapeStyle={light:"#1C1C1E",dark:"#FFFFFF"}
@@ -16,7 +17,6 @@ const LABEL:Record<Part,string>={lock:"车锁",frunk:"前备箱",trunk:"后备�
 const ICON:Record<Part,string>={lock:"lock.fill",frunk:"car.front.waves.up",trunk:"car.rear",charge:"bolt.car",door_fl:"car.side",door_fr:"car.side",door_rl:"car.side",door_rr:"car.side"}
 const KEYS:Partial<Record<Part,string>>={...WIDGET_DOORS,frunk:"frontTrunk",trunk:"rearTrunk",charge:"chargePort"}
 function num(v:unknown,u="",d=0){return typeof v==="number"&&Number.isFinite(v)?v.toFixed(d)+u:"—"}
-function when(at:unknown){return typeof at==="number"&&Number.isFinite(at)?new Date(at).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}):"未读取"}
 function cache(){try{
  const c=Storage.get<{vin?:string;paired?:boolean}>("tesla_key.config.v1")
  return c?.paired&&c.vin?loadCarSnapshot(c.vin):null
@@ -52,7 +52,7 @@ function Header(p:{snap:Snapshot|null}):VirtualNode {
  return <HStack spacing={8}>
    <VStack alignment="leading" spacing={3}><Text font="caption" foregroundStyle={DIM}>TESLA KEY PRO</Text><Text font="title3" fontWeight="semibold" foregroundStyle={MAIN}>{a.status}</Text></VStack>
    <Spacer/>
-   <VStack alignment="trailing" spacing={3}><Text font="title2" fontWeight="semibold" foregroundStyle={MAIN}>{num(ch.battery_level,"%")}</Text><Text font="caption" foregroundStyle={DIM}>电量 · {when(d?.times?.charge)}</Text></VStack>
+   <VStack alignment="trailing" spacing={3}><Text font="title2" fontWeight="semibold" foregroundStyle={MAIN}>{num(ch.battery_level,"%")}</Text><Text font="caption" foregroundStyle={DIM}>电量 · {readingTime(d?.times?.charge)}</Text></VStack>
  </HStack>
 }
 function Dashboard():VirtualNode{
@@ -63,7 +63,7 @@ function Dashboard():VirtualNode{
    <HStack alignment="firstTextBaseline"><Text font="largeTitle" fontWeight="bold" foregroundStyle={MAIN}>{num(ch.battery_level,"%")}</Text><Spacer/><Text font="headline" foregroundStyle={MAIN}>{num(range," km")}</Text></HStack>
    <Text font="footnote" lineLimit={1} foregroundStyle={MAIN}>车内 {num(cl.inside_temp_celsius,"°C",1)} · 车外 {num(cl.outside_temp_celsius,"°C",1)}</Text>
    <Text font="caption" lineLimit={1} minScaleFactor={0.7} foregroundStyle={DIM}>胎压 {num(tp.tpms_pressure_fl,"",1)} / {num(tp.tpms_pressure_fr,"",1)} / {num(tp.tpms_pressure_rl,"",1)} / {num(tp.tpms_pressure_rr,"",1)} bar</Text>
-   <Text font="caption" foregroundStyle={DIM}>最近读取 {when(d?.at)}</Text>
+   <Text font="caption" foregroundStyle={DIM}>缓存 · {readingTime(d?.at)}</Text>
  </VStack>
 }
 function View():VirtualNode {
@@ -76,13 +76,13 @@ function View():VirtualNode {
    <Header snap={snap}/><Spacer minLength={0}/>
    <HStack spacing={8}>{(["lock","frunk","trunk","charge"] as Part[]).map(part=><Control key={part} part={part} snap={snap}/>)}</HStack><Spacer minLength={0}/>
    <HStack spacing={8}>{(["door_fl","door_fr","door_rl","door_rr"] as Part[]).map(part=><Control key={part} part={part} snap={snap}/>)}</HStack><Spacer minLength={0}/>
-   <Text font="caption" foregroundStyle={DIM}>车身缓存 · {when(snap?.at)}</Text>
+   <Text font="caption" foregroundStyle={DIM}>车身缓存 · {readingTime(snap?.at)}</Text>
  </VStack>
  else if(family==="systemMedium")body=<VStack alignment="leading" spacing={10}>
    <Header snap={snap}/><Spacer minLength={0}/>
    <HStack spacing={5}>{(["lock","frunk","trunk","charge"] as Part[]).map(part=><Control key={part} part={part} snap={snap} compact/>)}</HStack>
  </VStack>
- else {const part:Part=Object.prototype.hasOwnProperty.call(LABEL,parameter)?parameter as Part:"lock";body=<VStack alignment="center" spacing={6}><Text font="caption" foregroundStyle={DIM}>Tesla Key Pro</Text><Spacer minLength={0}/><Control part={part} snap={snap}/><Spacer minLength={0}/><Text font="caption" foregroundStyle={DIM}>{when(snap?.at)} 缓存</Text></VStack>}
+ else {const part:Part=Object.prototype.hasOwnProperty.call(LABEL,parameter)?parameter as Part:"lock";body=<VStack alignment="center" spacing={6}><Text font="caption" foregroundStyle={DIM}>Tesla Key Pro</Text><Spacer minLength={0}/><Control part={part} snap={snap}/><Spacer minLength={0}/><Text font="caption" foregroundStyle={DIM}>缓存 · {readingTime(snap?.at)}</Text></VStack>}
  return <EnvironmentValuesReader keys={["widgetRenderingMode"]}>{env=>{
    const plain=env.widgetRenderingMode==="accented"||Widget.isTransparentMode||Widget.isBlurMode
    return <ZStack frame={{maxWidth:"infinity",maxHeight:"infinity"}} widgetBackground={plain?"clear":BG}><VStack padding={12} frame={{maxWidth:"infinity",maxHeight:"infinity"}}>{body}</VStack></ZStack>

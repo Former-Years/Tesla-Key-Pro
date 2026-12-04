@@ -1,4 +1,4 @@
-import { backgroundStatus, registerBackground, stopBackground } from "./background_ble"
+import { backgroundStatus, backgroundSignalStatus, registerBackground, stopBackground, widgetRefreshDiagnostics } from "./background_ble"
 // Modified for Tesla Key Pro 1.0; thanks to alexcz-a11y (https://github.com/alexcz-a11y/tesla-key-scripting). Apache-2.0; see LICENSE and NOTICE.
 import { DISPLAY_VERSION, UPSTREAM_URL, PROTOCOL_URL } from "../core/release"
 // 原生 iOS 设置：配对状态、钥匙列表、调试日志、VIN、重新配对、删除本机钥匙
@@ -23,9 +23,17 @@ export function KeysPage(p: { onBack: () => void; onDebug: () => void }): Virtua
   const s: AppState = useApp()
   const [keyCount, setKeyCount] = useState<number | null>(null)
   const [bg,setBg]=useState("读取中")
+  const [bgSignal,setBgSignal]=useState("等待后台蓝牙运行")
   const [bgBusy,setBgBusy]=useState(false)
-  const readBg=()=>backgroundStatus().then(setBg).catch(()=>setBg("读取失败"))
-  useEffect(()=>{void readBg()},[])
+  const readBg=async()=>{
+    try {
+      setBgSignal(backgroundSignalStatus())
+      setBg(await backgroundStatus())
+    } catch {
+      setBg("读取失败")
+    }
+  }
+  useEffect(()=>{void readBg()},[s.config.vin,s.config.paired])
   const manageBg=async()=>{
     if(bgBusy)return
     const i=await Dialog.actionSheet({title:"后台蓝牙",message:"后台读取车身状态，车机已唤醒时也尝试读取位置、电量和里程。运行时机由 iOS 决定。",actions:[{label:"注册 / 更新后台任务"},{label:"停用并解除注册"},{label:"刷新任务状态"}]})
@@ -149,6 +157,7 @@ export function KeysPage(p: { onBack: () => void; onDebug: () => void }): Virtua
     </Section>
     <Section header={<Text>后台蓝牙</Text>} footer={<Text>由 iOS 调度后台读取。车机已唤醒时尝试更新位置与车况。更新脚本后请重新注册。</Text>}>
       <LinkRow title="后台蓝牙" detail={bgBusy?"处理中…":bg} symbol="antenna.radiowaves.left.and.right" action={manageBg} disabled={bgBusy||!idle}/>
+      <LinkRow title="后台信号" detail={bgSignal} symbol="waveform" action={readBg} disclosure={false}/>
     </Section>
     <Section header={<Text>自动门锁</Text>} footer={<Text>靠近解锁会直接解锁车门。收起界面后，脚本仍能连续读取蓝牙信号时可继续使用。</Text>}>
       <LinkRow title="靠近自动解锁" symbol="lock.open"
@@ -162,7 +171,8 @@ export function KeysPage(p: { onBack: () => void; onDebug: () => void }): Virtua
     </Section>
     <Section header={<Text>小组件与快捷操作</Text>}>
       <LinkRow title="小组件使用说明" detail="线框控车、四门控制、车辆仪表盘" symbol="square.grid.2x2" action={()=>Dialog.alert({title:"小组件参数",message:"小号：lock、door_fl、door_fr、door_rl、door_rr、frunk、trunk、charge。\n中号：填 door 可分别弹开四扇车门。\n中/大号：留空即可使用线框控车布局，也兼容 classic。\ndashboard：车辆数据。\n控制中心：固定上锁。小组件仅显示本机缓存，不主动唤醒车辆。"})}/>
-      <LinkRow title="刷新小组件显示" detail="只刷新本机缓存" symbol="arrow.clockwise" action={()=>Widget.reloadAll()}/>
+      <LinkRow title="刷新小组件显示" detail="重新显示本机缓存" symbol="arrow.clockwise" action={()=>Widget.reloadAll()}/>
+      <LinkRow title="小组件刷新诊断" symbol="clock.arrow.circlepath" action={()=>Dialog.alert({title:"小组件刷新诊断",message:widgetRefreshDiagnostics()})}/>
     </Section>
     <Section header={<Text>诊断与关于</Text>}>
       <LinkRow title="调试与运行日志" detail="连接诊断、协议测试、小组件日志" symbol="stethoscope" action={p.onDebug}/>

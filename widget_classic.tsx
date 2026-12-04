@@ -12,11 +12,12 @@
 // 小组件里不做裁切和遮罩，省内存（上限约 30 MB）。
 // 文字只显示结果（状态、可做的操作），不显示「执行中」之类的中间状态：中间状态会让文字变长、放不下变成省略号。
 // 静态导入链里只能放轻量模块（npm 包会让小组件空白）
-import { Button, DateLabel, DynamicShapeStyle, EnvironmentValuesReader, HStack, Image, modifiers, Path, Script, Shape, Spacer, SVG, Text, VirtualNode, VStack, Widget, ZStack } from "scripting"
+import { Button, DynamicShapeStyle, EnvironmentValuesReader, HStack, Image, modifiers, Path, Script, Shape, Spacer, SVG, Text, VirtualNode, VStack, Widget, ZStack } from "scripting"
 import { CommandIntent } from "./app_intents"
 import { bodyClosure, bodyLock, closureLabel, isLockedState, closureOpen, DoorCommand, loadSnapshot, Snapshot, snapshotLocked, WIDGET_DOORS, WidgetCommand } from "./core/widget_cmds"
 import { topCarSvg } from "./core/classic_top_car"
 import { ClosureState, LockState, SleepStatus, UserPresence } from "./core/proto_consts"
+import { readingTime } from "./core/widget_freshness"
 
 type Snap = Snapshot
 
@@ -139,7 +140,11 @@ function Small({ part, snap, accented }: { part: Part; snap: Snap | null; accent
   const p: PartState = partState(part, snap)
   return <Tap p={p}>
     <VStack alignment="leading" spacing={6} modifiers={modifiers().padding(16).frame({ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" })}>
-      <Text font="footnote" fontWeight="semibold" foregroundStyle={DIM} lineLimit={1} minScaleFactor={FOOTNOTE_MIN}>{NAME[part]}</Text>
+      <HStack spacing={4}>
+        <Text font="footnote" fontWeight="semibold" foregroundStyle={DIM} lineLimit={1} minScaleFactor={FOOTNOTE_MIN}>{NAME[part]}</Text>
+        <Spacer minLength={0} />
+        <Text font="caption2" foregroundStyle={DIM} lineLimit={1} minScaleFactor={CAPTION_MIN}>{readingTime(snap?.at)}</Text>
+      </HStack>
       {partImage("small", part, p.open, accented ? "accented" : "normal")}
       <HStack alignment="firstTextBaseline" spacing={4}>
         <Text font="title3" fontWeight="semibold" foregroundStyle={TEXT} lineLimit={1} minScaleFactor={0.7}>{p.state}</Text>
@@ -199,9 +204,12 @@ function Tile({ p, slot, look, showState }: { p: PartState; slot: "medium" | "la
 // 按钮组：离边 11pt、间距 8pt（HIG 给按钮 / 背景形状分组用的紧凑边距）
 function Medium({ snap, look }: { snap: Snap | null; look: Look }): VirtualNode {
   const parts = String(Widget.parameter ?? "").trim().toLowerCase() === "door" ? MEDIUM_DOORS : ROW_PARTS
-  return <HStack spacing={8} modifiers={modifiers().padding(11).frame({ maxWidth: "infinity", maxHeight: "infinity" })}>
-    {parts.map(part => <Tile key={part} p={partState(part, snap)} slot="medium" look={look} showState />)}
-  </HStack>
+  return <VStack alignment="trailing" spacing={3} modifiers={modifiers().padding(11).frame({ maxWidth: "infinity", maxHeight: "infinity" })}>
+    <HStack spacing={8} frame={{ maxHeight: "infinity" }}>
+      {parts.map(part => <Tile key={part} p={partState(part, snap)} slot="medium" look={look} showState />)}
+    </HStack>
+    <Text font="caption2" foregroundStyle={DIM} lineLimit={1}>缓存 · {readingTime(snap?.at)}</Text>
+  </VStack>
 }
 
 // ---- 大号 ----
@@ -264,11 +272,7 @@ function Large({ snap, look, size }: { snap: Snap | null; look: Look; size: { wi
         <Text font="title" fontWeight="semibold" foregroundStyle={TEXT} lineLimit={1} minScaleFactor={0.7}>{partState("lock",snap).state}</Text>
         <Text font="footnote" foregroundStyle={DIM} lineLimit={1} minScaleFactor={FOOTNOTE_MIN}>{summary(snap)}</Text>
         {snap
-          ? <HStack spacing={0}>
-            <Text font="footnote" foregroundStyle={DIM} lineLimit={1}>Model Y · </Text>
-            <DateLabel date={new Date(snap.at)} style="time" font="footnote" foregroundStyle={DIM} lineLimit={1} />
-            <Text font="footnote" foregroundStyle={DIM} lineLimit={1}> 更新</Text>
-          </HStack>
+          ? <Text font="footnote" foregroundStyle={DIM} lineLimit={1} minScaleFactor={FOOTNOTE_MIN}>Model Y · 缓存 {readingTime(snap.at)}</Text>
           : <Text font="footnote" foregroundStyle={DIM} lineLimit={1}>Model Y</Text>}
       </VStack>
       <ZStack frame={{ width: 115, height: 88 }}>

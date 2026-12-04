@@ -9,6 +9,8 @@ export const TX={serviceUUID:SERVICE,characteristicUUID:"00000212-B2D1-43F0-9B88
 export const RX={serviceUUID:SERVICE,characteristicUUID:"00000213-B2D1-43F0-9B88-960CEBF8B91E"}
 export const BG_CONFIG="tesla_key.background.target.v1"
 export const BG_RESULT="tesla_key.background.result.v1"
+export const BG_LAST_READ="tesla_key.background.last_read.v1"
+export const BG_WIDGET_REQUEST="tesla_key.background.widget_request.v1"
 function same(a:Uint8Array|undefined,b:Uint8Array){return !!a&&a.length===b.length&&b.every((v,i)=>a[i]===v)}
 export function statusRequest(uuid:Uint8Array,addr:Uint8Array):Uint8Array{
  const payload=encode(Types.UnsignedMessage,{InformationRequest:{informationRequestType:InfoRequest.GET_STATUS}})
